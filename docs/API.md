@@ -29,7 +29,8 @@ regular files using Store or Deflate without a password. The installed
 list refreshes after package management operations.
 
 Arke copies the verified manifest and entry file to
-`%LOCALAPPDATA%\Arke\plugins\<id>`. IDs use lowercase ASCII letters, digits,
+`%LOCALAPPDATA%\Arke\plugins\<id>`, or to `data\plugins\<id>` next to
+`arke.exe` in portable mode. IDs use lowercase ASCII letters, digits,
 dots, hyphens and underscores. The entry is a single filename. Set
 `runtime: "wasm"`, `architecture: "wasm32"` and a `.wasm` entry filename
 for WebAssembly. Native packages use `runtime: "native"` (the legacy
