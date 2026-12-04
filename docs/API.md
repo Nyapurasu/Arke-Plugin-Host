@@ -1,5 +1,7 @@
 # Plugins
 
+[简体中文](API.zh-CN.md) · **English** · [Project home](../README.en.md) · [User guide](USAGE.en.md)
+
 Build the Windows host with `cargo build --locked -p arke-app --features plugins`.
 The `plugins` Cargo feature is optional. In a build that includes it, open
 **Settings → Plugins** to install a plugin package, inspect its status, and manage
@@ -131,8 +133,7 @@ complete preview through the host's file engine after rechecking permission
 and selection. Changes to the draft invalidate the previous preview.
 
 In **Settings → Plugins**, stop and disable the plugin, then choose **Update
-from package** on its row and select the replacement ZIP. **Update from
-folder** accepts the same files directly. The plugin row also contains
+from package** on its row and select the replacement ZIP. The plugin row also contains
 rollback and uninstall controls. Arke checks the package ID, runtime,
 architecture and API version. It hashes the staged bytes and commits the active
 and previous revision together. A failed update leaves the active revision
@@ -368,7 +369,7 @@ on-demand native process stays alive while its popup is open. Arke closes
 the popup when that process exits or access is revoked.
 
 Each row has a unique unsigned 32-bit ID within the query, label, detail,
-optional file metadata and a typed target. See the [wire types](../crates/plugin-api/src/popup.rs)
+optional file metadata and a typed target. See the [wire types](https://github.com/Nyapurasu/Arke-Plugin-Host/blob/source-v0.11.1-plugins.1/crates/plugin-api/src/popup.rs)
 for the JSON fields. Targets include callbacks, files, catalogued applications
 and allowlisted Windows actions. Menu items use plugin-defined IDs. Arke
 checks the applicable grants and opens targets after user interaction with
@@ -382,7 +383,7 @@ An optional `enabled_setting` names a toggle that controls registration.
 Arke sends `source: "hotkey"` and a `ui_invocation`. A `display` setting offers
 the current display, the primary display and connected displays.
 
-The [launcher package](../examples/launcher/README.md) uses these interfaces
+The [launcher package](https://github.com/Nyapurasu/Arke-Launcher-Plugin/blob/main/README.en.md) uses these interfaces
 to own its search, history, settings and result ordering.
 
 ### Arke confirmation dialogs
@@ -731,7 +732,7 @@ outstanding result. Other errors include `invalid_media`, `media_unavailable`,
 Native plugins can request file icons and thumbnails. Search popups can use
 the host's read-only preview for the selected file. Host-rendered previews
 follow the network-thumbnail policy and leave cloud placeholders untouched.
-The existing [Integration API](integration.md) also documents opening and
+The existing [Integration API](https://github.com/Nyapurasu/Arke-Plugin-Host/blob/source-v0.11.1-plugins.1/docs/integration.md) also documents opening and
 revealing files for external programs.
 
 ## Host acceptance checks

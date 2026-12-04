@@ -1,8 +1,10 @@
 # Arke 插件宿主
 
+**简体中文** · [English](README.en.md)
+
 为 [Arke](https://github.com/Koimsurai/Arke) 增加插件支持的社区补丁。宿主支持原生子进程和 Wasm 两种运行时，统一使用 ZIP 安装包，在 Arke 内管理插件、审阅权限、更新和回滚。
 
-[下载演示版](https://github.com/Nyapurasu/Arke-Plugin-Host/releases/tag/v0.11.1-plugins.1) · [完整使用说明](docs/USAGE.md) · [接口导览](docs/API.zh-CN.md) · [完整 API v1 参考](docs/API.md)
+[下载演示版](https://github.com/Nyapurasu/Arke-Plugin-Host/releases/tag/v0.11.1-plugins.1) · [完整使用说明](docs/USAGE.md) · [完整 API v1 参考](docs/API.zh-CN.md)
 
 ## 快速体验
 

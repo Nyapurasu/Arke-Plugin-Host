@@ -1,5 +1,7 @@
 # 安装、使用和从源码构建
 
+**简体中文** · [English](USAGE.en.md) · [项目首页](../README.md) · [接口参考](API.zh-CN.md)
+
 ## 便携演示版
 
 下载 [Windows x64 演示包](https://github.com/Nyapurasu/Arke-Plugin-Host/releases/download/v0.11.1-plugins.1/Arke-Plugins-v0.11.1-Windows-x64-Portable.zip)，解压到普通用户可写的目录。
