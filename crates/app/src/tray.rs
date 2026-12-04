@@ -72,6 +72,8 @@ pub(crate) fn install_tray(
                     platform::tray::remove();
                     update_quiet::quit(update_quiet::QuitReason::User, cx);
                 }
+                #[cfg(feature = "plugins")]
+                platform::tray::TrayCommand::Plugin(id) => crate::plugins::run_tray(id, cx),
                 platform::tray::TrayCommand::Update => {
                     // The window used last (or a new one) shows the update's notes, with Download.
                     let window = last_window(cx).or_else(|| {

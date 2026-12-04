@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::PCWSTR;
 
-use super::engine::{finish, run};
+use super::engine::{EngineOptions, finish, run};
 use super::perform::with_failures;
 use super::recorder::Recorder;
 use super::recycle_bin::forget_recycled;
@@ -83,13 +83,15 @@ fn undo_with(
                 recycle: true,
             },
             owner,
-            silent,
             sink,
             &mut Vec::new(),
             // An undo isn't offered for undo itself: without the sink only its progress is lost.
             &mut false,
             None,
-            false,
+            EngineOptions {
+                silent,
+                ..EngineOptions::default()
+            },
         ),
         Undo::PutBack(items) => {
             let _com = Com::init()?;

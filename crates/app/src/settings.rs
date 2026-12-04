@@ -840,6 +840,12 @@ pub(crate) struct Settings {
     pub(crate) search_default: crate::explorer::scope::Scope,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
+    #[cfg(feature = "plugins")]
+    #[serde(skip_serializing_if = "crate::plugins::Preferences::is_default")]
+    pub(crate) plugins: crate::plugins::Preferences,
+    #[cfg(not(feature = "plugins"))]
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub(crate) plugins: serde_json::Value,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
     pub(crate) search_skip_build_dirs: bool,
     /// Remember opened files and visited folders to rank "This PC" results
@@ -1134,6 +1140,10 @@ impl Default for Settings {
             external_preview: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
             global_search: false,
+            #[cfg(feature = "plugins")]
+            plugins: crate::plugins::Preferences::default(),
+            #[cfg(not(feature = "plugins"))]
+            plugins: serde_json::Value::Null,
             search_network: Vec::new(),
             search_network_auto: true,
             search_network_excluded: Vec::new(),
@@ -2147,6 +2157,15 @@ impl Settings {
         out.recent.clear();
         out.redirection_guard_by_policy = false;
         out.taskbar_pins_id = None;
+        // Plugin approvals are local security decisions.
+        #[cfg(feature = "plugins")]
+        {
+            out.plugins = crate::plugins::Preferences::default();
+        }
+        #[cfg(not(feature = "plugins"))]
+        {
+            out.plugins = serde_json::Value::Null;
+        }
         out
     }
 
@@ -2158,6 +2177,7 @@ impl Settings {
         from.recent.clone_from(&self.recent);
         from.redirection_guard_by_policy = self.redirection_guard_by_policy;
         from.taskbar_pins_id.clone_from(&self.taskbar_pins_id);
+        from.plugins.clone_from(&self.plugins);
         from
     }
 }
@@ -2202,6 +2222,27 @@ mod tests {
     #[derive(Deserialize)]
     struct Look010 {
         material: Material010,
+    }
+
+    #[test]
+    fn plugin_permissions_stay_local_when_exporting_and_importing_settings() {
+        let local = parse_settings(
+            br#"{"plugins":{"enabled":true,"allow_native":true}}"#,
+            Path::new("settings.json"),
+        )
+        .unwrap();
+        let exported: serde_json::Value =
+            serde_json::from_slice(&export_json(&local).unwrap()).unwrap();
+        assert!(exported.get("plugins").is_none());
+        let imported = Settings::default().imported(local.clone());
+        assert_eq!(
+            serde_json::to_value(imported.plugins).unwrap(),
+            serde_json::to_value(Settings::default().plugins).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(local.imported(Settings::default()).plugins).unwrap(),
+            serde_json::to_value(local.plugins).unwrap()
+        );
     }
 
     /// Global search network locations: user-added plus, when auto is on, network drives and recent shares,

@@ -1276,3 +1276,117 @@ fn bulk_delete_timing() {
         }
     }
 }
+
+#[test]
+fn batch_reports_actual_copy_targets_and_preflight_failures() {
+    use crate::types::{FileItemOutcome, FileItemResult};
+    let sb = Sandbox::new("file-batch");
+    let first = sb.file(r"src\a.txt", "a");
+    let gone = sb.0.join(r"src\missing.txt");
+    let second = sb.file(r"src\b.txt", "b");
+    let progress = Arc::new(crate::types::OpProgress::default());
+    let records = progress.item_results.get_or_init(Default::default);
+    let (result, undo) = tracked_with(
+        FileOp::Copy {
+            sources: vec![first.clone(), gone.clone(), second.clone()],
+            dest: first.parent().unwrap().to_path_buf(),
+        },
+        &progress,
+    );
+    assert!(matches!(result, Err(PlatformError::Items { .. })));
+    let results = std::mem::take(&mut *records.lock());
+    assert_eq!(results.len(), 3);
+    assert!(results.contains(&FileItemResult {
+        source: gone,
+        outcome: FileItemOutcome::Failed
+    }));
+    for (source, contents) in [(first, "a"), (second, "b")] {
+        let item = results
+            .iter()
+            .find(|item| arke_core::path::same(&item.source, &source))
+            .unwrap_or_else(|| panic!("no result for {source:?}: {results:?}"));
+        let FileItemOutcome::Done(Some(target)) = &item.outcome else {
+            panic!("the engine did not provide a destination");
+        };
+        assert!(!arke_core::path::same(&source, target));
+        assert_eq!(fs::read_to_string(target).unwrap(), contents);
+    }
+    assert_eq!(undo.unwrap().len(), 2);
+}
+
+#[test]
+fn a_settled_batch_never_takes_a_child_of_a_replaced_source() {
+    let sb = Sandbox::new("file-batch-replaced-source");
+    let child = sb.file(r"src\picked.txt\child.txt", "outside the selection");
+    let source = child.parent().unwrap().to_path_buf();
+    let dest = sb.0.join("dst");
+    fs::create_dir(&dest).unwrap();
+    let op = SettledOp {
+        items: vec![Placed {
+            source: child,
+            folder: dest.clone(),
+            landing: Landing::Free,
+        }],
+        ..SettledOp::plain(FileOp::Copy {
+            sources: vec![source],
+            dest: dest.clone(),
+        })
+    };
+    let progress = Arc::new(crate::types::OpProgress::default());
+    progress.item_results.get_or_init(Default::default);
+    let (result, undo) = perform_settled(&op, None, &progress);
+    assert!(matches!(result, Err(PlatformError::Items { .. })));
+    assert!(undo.is_none());
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 0);
+}
+
+#[test]
+fn batch_move_and_rename_report_original_paths_and_keep_undo() {
+    use crate::types::FileItemOutcome;
+    let sb = Sandbox::new("file-batch-move-rename");
+    let first = sb.file(r"src\a.txt", "a");
+    let second = sb.file(r"src\b.txt", "b");
+    let dest = sb.0.join("dst");
+    fs::create_dir(&dest).unwrap();
+    let moved = [dest.join("a.txt"), dest.join("b.txt")];
+    let renamed = [dest.join("c.txt"), dest.join("d.txt")];
+    let assert_records = |op, from: &[PathBuf], to: &[PathBuf]| {
+        let progress = Arc::new(crate::types::OpProgress::default());
+        let records = progress.item_results.get_or_init(Default::default);
+        let (result, undo) = tracked_with(op, &progress);
+        assert!(matches!(result, Ok(OpOutcome::Done)), "{result:?}");
+        assert_eq!(undo.unwrap().len(), 2);
+        for (source, destination) in from.iter().zip(to) {
+            let records = records.lock();
+            assert!(
+                records.iter().any(|item| {
+                    arke_core::path::same(&item.source, source)
+                        && matches!(&item.outcome, FileItemOutcome::Done(Some(path))
+                            if arke_core::path::same(path, destination))
+                }),
+                "{source:?} -> {destination:?}, recorded {records:?}"
+            );
+            drop(records);
+            assert!(!source.exists() && destination.exists());
+        }
+    };
+    let sources = vec![first, second];
+    assert_records(
+        FileOp::Move {
+            sources: sources.clone(),
+            dest,
+        },
+        &sources,
+        &moved,
+    );
+    assert_records(
+        FileOp::RenameMany {
+            items: vec![
+                (moved[0].clone(), "c.txt".into()),
+                (moved[1].clone(), "d.txt".into()),
+            ],
+        },
+        &moved,
+        &renamed,
+    );
+}

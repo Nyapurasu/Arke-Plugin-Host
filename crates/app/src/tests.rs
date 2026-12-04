@@ -269,10 +269,10 @@ impl FakeVideoHost {
 }
 
 #[derive(Default)]
-struct FakeShell {
+pub(crate) struct FakeShell {
     /// What Windows' Quick Access has pinned (`None`: unreadable).
     quick_access: Mutex<Option<Vec<PathBuf>>>,
-    opened: Mutex<Vec<PathBuf>>,
+    pub(crate) opened: Mutex<Vec<PathBuf>>,
     /// The view order each `opened` file was opened in.
     opened_sorts: Mutex<Vec<Option<SortSpec>>>,
     /// The files of each `open_many` call (they are in `opened` too).
@@ -336,7 +336,7 @@ struct FakeShell {
     /// While set, filling a lazy submenu waits for a message on it.
     fill_gate: Mutex<Option<flume::Receiver<()>>>,
     clipboard_text: Mutex<Option<String>>,
-    revealed: Mutex<Vec<(PathBuf, bool)>>,
+    pub(crate) revealed: Mutex<Vec<(PathBuf, bool)>>,
     /// Undos that ran.
     undone: Mutex<Vec<crate::shell::Undo>>,
     /// Fake recycle bin, plus names that were permanently deleted.
@@ -495,6 +495,34 @@ impl FakeShell {
         progress: &Arc<crate::shell::OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<crate::shell::Undo>) {
         let out = self.file_op_undoable(op, owner);
+        if let Some(items) = progress.item_results.get()
+            && matches!(out.0, Ok(OpOutcome::Done))
+        {
+            use crate::platform::types::{FileItemOutcome, FileItemResult};
+            let mut items = items.lock();
+            let mut record = |source: PathBuf, target: PathBuf| {
+                items.push(FileItemResult {
+                    source,
+                    outcome: FileItemOutcome::Done(Some(target)),
+                });
+            };
+            match op {
+                FileOp::Copy { sources, dest } | FileOp::Move { sources, dest } => {
+                    for source in sources {
+                        record(source.clone(), dest.join(source.file_name().unwrap()));
+                    }
+                }
+                FileOp::Rename { path, new_name } => {
+                    record(path.clone(), path.with_file_name(new_name));
+                }
+                FileOp::RenameMany { items } => {
+                    for (path, name) in items {
+                        record(path.clone(), path.with_file_name(name));
+                    }
+                }
+                _ => {}
+            }
+        }
         if self.counts_done.load(Ordering::Relaxed)
             && let FileOp::Copy { sources, .. } | FileOp::Move { sources, .. } = op
         {

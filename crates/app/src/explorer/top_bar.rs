@@ -425,6 +425,19 @@ impl Explorer {
             Some(layout) if selecting => self.render_selection_actions(layout, cx),
             _ => self.render_folder_actions(self.compact_bar(), cx),
         };
+        #[cfg(feature = "plugins")]
+        let plugins = crate::plugins::context_menu::has_toolbar_commands(cx).then(|| {
+            super::ghost_button(
+                "plugin-toolbar",
+                Icon::Settings,
+                true,
+                t!("plugins.title"),
+                cx.listener(Self::open_plugin_toolbar),
+            )
+            .into_any_element()
+        });
+        #[cfg(not(feature = "plugins"))]
+        let plugins: Option<AnyElement> = None;
         let view = self
             .render_view_controls(&fold, window, cx)
             .into_any_element();
@@ -466,6 +479,7 @@ impl Explorer {
                     .child(path),
             )
             .child(info)
+            .children(plugins)
             .child(super::view::buttons::vertical_divider())
             .child(view)
             .into_any_element()

@@ -595,6 +595,21 @@ fn admin_answers(id: u64, several: bool, cx: &mut Context<Explorer>) -> AnyEleme
         .into_any_element()
 }
 
+#[cfg(feature = "plugins")]
+pub(crate) fn plugin_notification_toast(
+    text: String,
+    on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    toast(
+        "plugin-notice-toast",
+        Icon::Info,
+        text,
+        Tone::Normal,
+        Progress::None,
+        vec![(t!("toast.close"), Box::new(on_close))],
+    )
+}
+
 /// A toast that rises in when it first shows up.
 fn toast(
     id: &'static str,

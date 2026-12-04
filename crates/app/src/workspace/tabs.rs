@@ -289,6 +289,10 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return;
         };
+        #[cfg(feature = "plugins")]
+        if self.plugin_tab(tab.view().entity_id()).is_some() {
+            return;
+        }
         let paths: Vec<PathBuf> = tab
             .panes
             .iter()

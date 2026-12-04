@@ -1353,6 +1353,26 @@ fn copy_one(
     unsafe { CopyFile2(&src, &dst, Some(&raw const params)) }
 }
 
+/// Uses the same Windows copy engine for a staged single file.
+#[cfg(feature = "plugin-tray")]
+pub(super) fn copy_for_plugin(
+    source: &Path,
+    output: &Path,
+    size: u64,
+    progress: &OpProgress,
+) -> windows::core::Result<()> {
+    let chunks = Chunks {
+        progress,
+        size,
+        sent: Cell::new(0),
+    };
+    copy_one(source, output, size, false, &chunks)?;
+    progress
+        .bytes
+        .fetch_add(size.saturating_sub(chunks.sent.get()), Ordering::Relaxed);
+    Ok(())
+}
+
 /// `CopyFile2`'s progress callback for big files: adds the bytes of each finished chunk, and
 /// cancels the copy when asked to (`CopyFile2` then removes what it wrote).
 ///

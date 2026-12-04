@@ -18,8 +18,17 @@ doctest = false
 name = "arke"
 path = "src/main.rs"
 
+[features]
+plugins = ["dep:arke-plugin-api", "dep:async-lock", "dep:tempfile", "dep:wasmi", "dep:zip", "arke-platform/plugin-tray", "windows/Win32_System_Power", "windows/Win32_System_Shutdown", "windows/Win32_UI_Input_Ime", "windows/Win32_UI_Input_KeyboardAndMouse"]
+
 [dependencies]
 arke-core.workspace = true
+arke-plugin-api = { path = "../plugin-api", optional = true }
+async-lock = { version = "3.5", optional = true }
+wasmi = { version = "1.0.9", default-features = false, features = ["std"], optional = true }
+tempfile = { workspace = true, optional = true }
+# The plugin importer uses ZIP's streaming central-directory reader.
+zip = { version = "=9.6.1", default-features = false, features = ["deflate"], optional = true }
 arke-notes.workspace = true
 arke-platform.workspace = true
 arke-remote.workspace = true
@@ -103,6 +112,7 @@ arke-remote = { workspace = true, features = ["test-support"] }
 arke-ui = { workspace = true, features = ["test-support"] }
 # Property tests for layout decisions: fold rules checked over generated widths
 proptest = "1.12"
+wat = "1"
 
 [lints]
 workspace = true

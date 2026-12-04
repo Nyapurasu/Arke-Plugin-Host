@@ -159,7 +159,7 @@ impl ConfirmDialog {
     }
 
     /// A dialog is open (not one fading out): a confirmation or the name conflict dialog.
-    pub(super) const fn is_open(&self) -> bool {
+    pub(crate) const fn is_open(&self) -> bool {
         self.open.is_some() || self.conflicts.is_open()
     }
 }
@@ -644,6 +644,10 @@ impl Explorer {
             return;
         }
         if let Some(mut confirm) = self.confirm_dialog.open.take() {
+            #[cfg(feature = "plugins")]
+            if let ConfirmAction::Op(_, follow) = &confirm.action {
+                follow.cancel_plugin(cx);
+            }
             let skipped = match &mut confirm.action {
                 ConfirmAction::DropProperties(ask) => Some(std::mem::take(&mut ask.failed)),
                 ConfirmAction::Op(..) | ConfirmAction::NoBin { .. } | ConfirmAction::Elevate(_) => {

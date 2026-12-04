@@ -29,7 +29,7 @@ mod checks;
 mod cloud;
 mod columns;
 mod compare;
-mod confirm;
+pub(crate) mod confirm;
 mod conflict_dialog;
 mod conflicts;
 mod details;
@@ -90,6 +90,8 @@ pub(crate) use layout::{SharedPreview, shared_preview};
 pub(crate) use menu::{app_name, open_with_list, pin_is_submenu};
 #[cfg(test)]
 pub(crate) use preview::VideoShown;
+#[cfg(feature = "plugins")]
+pub(crate) use preview::{EmbeddedPreview, PreviewStatusEvent};
 #[cfg(test)]
 pub(crate) use preview::{PreviewBody, PreviewData};
 #[cfg(test)]
@@ -111,6 +113,8 @@ pub(crate) use view::cells::kind_icon;
 #[cfg(test)]
 pub(crate) use view::cells::{date_cell, location_box};
 pub(crate) use view::toasts::error_toast;
+#[cfg(feature = "plugins")]
+pub(crate) use view::toasts::plugin_notification_toast;
 
 use crate::bench::Bench;
 use crate::media::MediaStore;

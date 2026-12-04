@@ -140,11 +140,16 @@ pub(crate) struct Spelling {
     pub(crate) from: Vec<u32>,
 }
 
-/// The pinyin spellings of `name` (none when it has no Han character), at most
-/// [`MAX_SPELLINGS`], none twice: full pinyin, then initials, for each way of reading it
-/// ([`choices`]).
-pub(crate) fn spellings(name: &str) -> Vec<String> {
+/// A bounded set of full pinyin and initial spellings of a name, most likely readings first.
+/// Returns no spellings when the name contains no supported Han character.
+pub fn spellings(name: &str) -> Vec<String> {
     spell(name, false).into_iter().map(|s| s.text).collect()
+}
+
+/// The most likely tone-free pinyin syllable of a supported Han character.
+pub fn first_reading(c: char) -> Option<&'static str> {
+    slot(c)?;
+    TABLE.readings(c).first().copied()
 }
 
 /// [`spellings`] with where each char comes from, for highlighting what matched.

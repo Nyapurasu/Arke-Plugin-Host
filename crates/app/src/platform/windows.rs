@@ -5,6 +5,12 @@
 pub(crate) mod folder_com;
 pub(crate) mod folder_handler;
 pub(crate) mod pipe;
+#[cfg(feature = "plugins")]
+pub(crate) mod plugin_desktop;
+#[cfg(feature = "plugins")]
+pub(crate) mod plugin_input;
+#[cfg(feature = "plugins")]
+pub(crate) mod plugin_popup;
 mod remote_clip;
 
 use rust_i18n::t;
@@ -1223,6 +1229,13 @@ impl Shell for WinShell {
     }
 
     fn file_icon(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail> {
+        #[cfg(feature = "plugins")]
+        if let Some(ext) = path
+            .to_str()
+            .and_then(|path| path.strip_prefix("*handler."))
+        {
+            return arke_platform::windows::icons::handler_icon(ext, size);
+        }
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::icons::file_icon(path, size)
     }

@@ -33,6 +33,50 @@ fn start(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext)
     (ws, cx)
 }
 
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_workspace_subscription_coalesces_selection_changes(cx: &mut TestAppContext) {
+    use arke_plugin_api as plugin_api;
+
+    use crate::plugins::context_menu::tests::{install_context_command, request, take_events};
+
+    let (workspace, cx) = start(cx);
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        install_context_command(cx);
+        request(json!({"id": 1, "op": "workspace_subscribe"}), cx);
+    });
+    let responses = take_events(plugin_api::RESPONSE);
+    assert_eq!(
+        responses[0]["result"]["workspace"]["location"]["path"],
+        r"C:\work"
+    );
+    for name in ["a.txt", "b.txt"] {
+        view.update(cx, |explorer, cx| {
+            explorer.select_in_folder(Path::new(r"C:\work"), vec![Arc::from(name)], cx);
+        });
+        cx.run_until_parked();
+    }
+    assert!(take_events(plugin_api::WORKSPACE_CHANGED).is_empty());
+    cx.executor().advance_clock(Duration::from_millis(51));
+    cx.run_until_parked();
+    let changes = take_events(plugin_api::WORKSPACE_CHANGED);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        changes[0]["workspace"]["selection"],
+        json!([r"C:\work\b.txt"])
+    );
+    cx.update(|_, cx| request(json!({"id": 2, "op": "workspace_unsubscribe"}), cx));
+    view.update(cx, |explorer, cx| {
+        explorer.select_in_folder(Path::new(r"C:\work"), vec![Arc::from("c.txt")], cx);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(51));
+    cx.run_until_parked();
+    assert!(take_events(plugin_api::WORKSPACE_CHANGED).is_empty());
+}
+
 /// The `state` reply for this window alone.
 fn state(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Value {
     cx.run_until_parked();

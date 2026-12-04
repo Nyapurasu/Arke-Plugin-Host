@@ -19,6 +19,13 @@ use crate::assets::Icon;
 use crate::explorer::drop_policy::{Choice, Offers, Transfer};
 use crate::explorer::{Explorer, PendingDrop, ViewMode};
 use crate::settings::SettingsStore;
+#[cfg(feature = "plugins")]
+use {
+    super::text_row,
+    crate::plugins::context_menu::{self, Surface},
+    gpui::App,
+    std::path::Path,
+};
 
 /// An early menu older than this isn't shown: the press was let go somewhere unheard of.
 const EARLY_MENU_FOR: Duration = Duration::from_secs(3);
@@ -292,6 +299,8 @@ impl Explorer {
             add_rows(&mut entries, self.dual_toggle_items());
         }
         let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets);
+        #[cfg(feature = "plugins")]
+        self.add_plugin_commands(&mut menu, cx);
         // Shift held, as File Explorer: the Windows menu includes commands registered to show
         // only then (#272).
         menu.extended = extended;
@@ -306,6 +315,43 @@ impl Explorer {
             }
         }
         menu
+    }
+
+    #[cfg(feature = "plugins")]
+    fn add_plugin_commands(&self, menu: &mut ContextMenu, cx: &App) {
+        let directory = self.current_path().filter(|_| !self.search.mode);
+        let commands = context_menu::commands(
+            Surface::ContextMenu,
+            directory,
+            &menu.targets,
+            self.pane.peer.as_deref(),
+            cx,
+        );
+        if commands.is_empty() {
+            return;
+        }
+        menu.plugin_directory = directory.map(Path::to_owned);
+        let children = commands
+            .into_iter()
+            .map(|(index, label)| {
+                MenuEntry::Item(text_row(label, None, MenuCommand::Plugin(index), true))
+            })
+            .collect();
+        if !menu.entries.is_empty() {
+            menu.entries.push(MenuEntry::Separator);
+        }
+        menu.entries.push(MenuEntry::Submenu {
+            label: t!("plugins.title").into(),
+            access: None,
+            enabled: true,
+            icon: None,
+            glyph: Some(Icon::Settings),
+            children,
+            shell: false,
+            lazy: None,
+            key: None,
+            pin: None,
+        });
     }
 
     /// Shows `menu`, opened in `window`: its levels open in windows of their own owned by it
@@ -816,6 +862,43 @@ impl Explorer {
         window.focus(&focus, cx);
         self.release_shell_menu();
         let menu = ContextMenu::new(position, entries, focus, vec![(here, true)]);
+        self.show_menu(menu, window, cx);
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(in crate::explorer) fn open_plugin_toolbar(
+        &mut self,
+        event: &gpui::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let targets = self.menu_targets();
+        let directory = self.current_path().filter(|_| !self.search.mode);
+        let commands = context_menu::commands(
+            Surface::Toolbar,
+            directory,
+            &targets,
+            self.pane.peer.as_deref(),
+            cx,
+        );
+        if commands.is_empty() {
+            return;
+        }
+        let rows = commands
+            .into_iter()
+            .map(|(index, label)| {
+                MenuEntry::Item(text_row(
+                    label,
+                    None,
+                    MenuCommand::ToolbarPlugin(index),
+                    true,
+                ))
+            })
+            .collect();
+        let mut menu = ContextMenu::new(event.position(), rows, cx.focus_handle(), targets);
+        menu.plugin_directory = directory.map(Path::to_owned);
+        window.focus(&menu.focus, cx);
+        self.release_shell_menu();
         self.show_menu(menu, window, cx);
     }
 

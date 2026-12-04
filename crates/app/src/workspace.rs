@@ -39,6 +39,8 @@ mod palette_overlay;
 mod panes;
 pub(crate) mod pindrop;
 mod place_rename;
+#[cfg(feature = "plugins")]
+mod plugin_views;
 mod rail;
 mod recycle_page;
 mod render;
@@ -47,7 +49,7 @@ mod requests;
 mod restore;
 mod saved;
 mod session_save;
-mod settings_panel;
+pub(crate) mod settings_panel;
 mod shelf_view;
 mod sidebar;
 mod sidebar_edge;
@@ -66,6 +68,8 @@ mod welcome;
 pub(crate) mod whats_new_page;
 pub(crate) use follow_rename::follow_rename_everywhere;
 pub(crate) use look::{apply_theme, chosen_accent};
+#[cfg(feature = "plugins")]
+pub(crate) use look::{effective_material, resolved_dark};
 pub(crate) use report_page::{ReportDraft, ReportNote};
 // Tests read the Settings page's own state.
 #[cfg(test)]
@@ -483,6 +487,8 @@ impl Workspace {
                 return;
             }
             crate::session::activated(window.window_handle(), cx);
+            #[cfg(feature = "plugins")]
+            crate::plugins::workspace_state::changed(cx);
             crate::platform::sys::sync_ui_settings(cx);
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
@@ -616,6 +622,35 @@ impl Workspace {
 
     pub(crate) fn active_view(&self) -> &Entity<Explorer> {
         self.tabs[self.active].view()
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_confirmation_available(&self, cx: &App) -> bool {
+        !self.active_view().read(cx).confirm_dialog.is_open()
+            && self.dialogs.net().is_none()
+            && self.dialogs.archive_password().is_none()
+            && self.palette.open.is_none()
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_file_panes<'a>(
+        &'a self,
+        view: &Entity<Explorer>,
+        cx: &'a App,
+    ) -> Option<(&'a Explorer, Option<&'a Path>)> {
+        let (tab, pane) = self.locate(view)?;
+        if tab != self.active || self.page_icon(view.entity_id()).is_some() {
+            return None;
+        }
+        let other = self.tabs[tab].panes.get(1 - pane);
+        let peer = other.and_then(|pane| {
+            let explorer = pane.view.read(cx);
+            if self.page_icon(pane.view.entity_id()).is_some() || explorer.search.mode {
+                return None;
+            }
+            explorer.current_path()
+        });
+        Some((view.read(cx), peer))
     }
 
     /// Tab and pane index of this `Explorer`.

@@ -3,5 +3,7 @@
 
 pub(crate) use arke_platform::hotkey::{Chord, HotkeyError};
 
+#[cfg(all(windows, feature = "plugins"))]
+pub(crate) use super::windows::hotkey::Registration;
 #[cfg(windows)]
 pub(crate) use super::windows::hotkey::register;

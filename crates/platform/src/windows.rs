@@ -34,6 +34,8 @@ pub mod optical;
 pub mod packaged;
 pub mod pdf;
 pub mod picker;
+#[cfg(feature = "plugin-tray")]
+pub mod plugins;
 pub(crate) mod power;
 pub mod process;
 pub mod program_drop;

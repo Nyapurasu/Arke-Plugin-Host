@@ -328,6 +328,18 @@ impl Workspace {
         let Some(now) = self.stop(window, cx) else {
             return false;
         };
+        #[cfg(feature = "plugins")]
+        if now == Stop::Sidebar
+            && forward
+            && !crate::theme::sidebar_collapsed()
+            && !self.pages.plugin_sidebar.is_empty()
+        {
+            let before = window.focused(cx);
+            window.focus_next(cx);
+            if window.focused(cx) != before {
+                return true;
+            }
+        }
         // The Home page's sections are stops of their own.
         if now == Stop::List(0) && self.home_open() && self.home_tab_section(forward, cx) {
             return true;

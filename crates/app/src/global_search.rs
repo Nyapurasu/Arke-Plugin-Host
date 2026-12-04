@@ -597,10 +597,26 @@ impl GlobalSearch {
         similar: bool,
         cx: &App,
     ) -> Option<Task<Found>> {
+        self.search_with_history(
+            query,
+            limit,
+            similar,
+            crate::search_history::SearchHistory::snapshot_for_search(cx),
+            cx,
+        )
+    }
+
+    pub(crate) fn search_with_history(
+        &self,
+        query: String,
+        limit: usize,
+        similar: bool,
+        history: Option<Arc<arke_core::frecency::FrecencySnapshot>>,
+        cx: &App,
+    ) -> Option<Task<Found>> {
         let service = self.service.clone()?;
         let net: Vec<Arc<IndexService>> =
             self.net.iter().filter_map(|n| n.service.clone()).collect();
-        let history = crate::search_history::SearchHistory::snapshot_for_search(cx);
         let signals = rank_signals(history.clone());
         // Set when the returned task is dropped: the caller replaced it with a newer query, so
         // this one stops scanning instead of finishing for nobody.

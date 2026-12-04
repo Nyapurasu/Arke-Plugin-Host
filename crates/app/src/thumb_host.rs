@@ -18,7 +18,7 @@
 //! Transport is one JSON message per line over stdin/stdout; the picture comes back compressed
 //! ([`arke_core::thumb_cache::encode`]) as hex. Only Arke's background loader thread talks to it.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::OnceLock;
@@ -46,6 +46,7 @@ const IDLE: Duration = Duration::from_millis(400);
 const SPAWN_COOLDOWN: Duration = Duration::from_secs(60);
 #[cfg(test)]
 const SPAWN_COOLDOWN: Duration = Duration::from_millis(300);
+const MAX_REPLY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// What a request asks the host to make.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -192,15 +193,71 @@ fn make(_kind: Kind, path: &Path, max_side: u32) -> Option<Thumbnail> {
 
 struct Host {
     child: Child,
-    stdin: ChildStdin,
+    stdin: Option<ChildStdin>,
     replies: flume::Receiver<Reply>,
+    #[cfg(feature = "plugins")]
+    job: Option<crate::platform::plugins::PluginJob>,
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
+        #[cfg(feature = "plugins")]
+        self.job.take();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Render one plugin-sponsored thumbnail in a job that can be ended independently.
+#[cfg(feature = "plugins")]
+pub(crate) fn plugin_thumbnail(
+    path: &Path,
+    max_side: u32,
+    pdf: bool,
+    deadline: Instant,
+    cancelled: &flume::Receiver<()>,
+) -> Result<Option<Thumbnail>, HostError> {
+    use std::io;
+
+    let failed = |error: io::Error| HostError::Unavailable(error.to_string());
+    if Instant::now() >= deadline || cancelled.is_disconnected() {
+        return Err(failed(io::ErrorKind::TimedOut.into()));
+    }
+    let mut host = spawn(true).map_err(failed)?;
+    let request = Request {
+        id: 1,
+        kind: if pdf { Kind::Pdf } else { Kind::Video },
+        path: path.to_owned(),
+        max_side,
+    };
+    let mut input =
+        serde_json::to_vec(&request).map_err(|error| HostError::Unavailable(error.to_string()))?;
+    input.push(b'\n');
+    let mut stdin = host
+        .stdin
+        .take()
+        .ok_or_else(|| failed(io::ErrorKind::BrokenPipe.into()))?;
+    // A pipe write can block while a new helper is starting. Keep deadline and cancellation
+    // control on this thread so the helper's own job can end even with a blocked writer.
+    std::thread::Builder::new()
+        .name("plugin-thumb-write".into())
+        .spawn(move || {
+            let _ = stdin.write_all(&input);
+        })
+        .map_err(failed)?;
+    let reply = flume::Selector::new()
+        .recv(cancelled, |_| {
+            Err(failed(io::ErrorKind::Interrupted.into()))
+        })
+        .recv(&host.replies, |reply| {
+            reply.map_err(|error| HostError::Unavailable(error.to_string()))
+        })
+        .wait_deadline(deadline)
+        .map_err(|error| failed(io::Error::new(io::ErrorKind::TimedOut, error)))??;
+    Ok(reply
+        .picture
+        .and_then(|hex| arke_core::format::from_hex(&hex))
+        .and_then(|bytes| arke_core::thumb_cache::decode(&bytes)))
 }
 
 #[derive(Default)]
@@ -289,7 +346,7 @@ fn exchange(
             if state.blocked_until.is_some_and(|t| Instant::now() < t) {
                 return Err(HostError::Unavailable("started recently and failed".into()));
             }
-            match spawn() {
+            match spawn(false) {
                 Ok(host) => {
                     state.blocked_until = None;
                     state.host = Some(host);
@@ -314,8 +371,12 @@ fn exchange(
             continue;
         };
         // A host that exited while idle fails the write: start a new one and send once more.
-        if writeln!(host.stdin, "{line}")
-            .and_then(|()| host.stdin.flush())
+        let Some(stdin) = host.stdin.as_mut() else {
+            state.host = None;
+            continue;
+        };
+        if writeln!(stdin, "{line}")
+            .and_then(|()| stdin.flush())
             .is_err()
         {
             state.host = None;
@@ -377,7 +438,7 @@ fn host_command() -> std::io::Result<Command> {
 #[cfg(test)]
 static BLOCK_SPAWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn spawn() -> std::io::Result<Host> {
+fn spawn(isolated: bool) -> std::io::Result<Host> {
     // ARKE_TEST_HOST_BLOCKED simulates a machine that blocks child processes.
     if std::env::var_os("ARKE_TEST_HOST_BLOCKED").is_some() {
         return Err(std::io::Error::other("blocked (test)"));
@@ -392,19 +453,45 @@ fn spawn() -> std::io::Result<Host> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = crate::platform::sys::as_background_helper(&mut command).spawn()?;
-    crate::platform::sys::end_with_arke(&child);
+    #[cfg(feature = "plugins")]
+    let job = if isolated {
+        match crate::platform::plugins::constrain_helper(&child) {
+            Ok(job) => Some(job),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
+    if !isolated {
+        crate::platform::sys::end_with_arke(&child);
+    }
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
         return Err(std::io::Error::other("no pipes to the thumbnail host"));
     };
-    let (tx, replies) = flume::unbounded::<Reply>();
+    let (tx, replies) = flume::bounded::<Reply>(1);
     std::thread::Builder::new()
         .name("thumb-host-read".into())
         .spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
+            let mut reader = BufReader::new(stdout);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                let Ok(read) = (&mut reader)
+                    .take(MAX_REPLY_BYTES + 1)
+                    .read_until(b'\n', &mut line)
+                else {
+                    break;
+                };
+                if read == 0 || read as u64 > MAX_REPLY_BYTES {
+                    break;
+                }
                 // Anything else on the line (the test harness's own output) is skipped.
-                if let Ok(reply) = serde_json::from_str::<Reply>(&line)
+                if let Ok(reply) = serde_json::from_slice::<Reply>(&line)
                     && tx.send(reply).is_err()
                 {
                     break;
@@ -413,8 +500,10 @@ fn spawn() -> std::io::Result<Host> {
         })?;
     Ok(Host {
         child,
-        stdin,
+        stdin: Some(stdin),
         replies,
+        #[cfg(feature = "plugins")]
+        job,
     })
 }
 
@@ -460,6 +549,31 @@ pub(crate) mod tests {
         assert_eq!((thumb.width, thumb.height), (16, 16));
         assert!(ask_for("none.mp4").unwrap().is_none());
         assert!(ask_for("slow.mp4").unwrap().is_some());
+    }
+
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn plugin_thumbnail_timeout_keeps_the_regular_thumbnail_host_alive() {
+        let _serial = SERIAL.lock();
+        assert!(ask_for("clip.mp4").unwrap().is_some());
+        let regular = host_pid().unwrap();
+        let (_cancel, cancelled) = flume::bounded(0);
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let result = std::thread::scope(|scope| {
+            let regular = scope.spawn(|| ask_for("slow.mp4"));
+            let isolated = plugin_thumbnail(
+                Path::new(r"C:\clips\hang.mp4"),
+                16,
+                false,
+                deadline,
+                &cancelled,
+            );
+            assert!(regular.join().unwrap().unwrap().is_some());
+            isolated
+        });
+        assert!(result.is_err());
+        assert!(ask_for("clip.mp4").unwrap().is_some());
+        assert_eq!(host_pid(), Some(regular));
     }
 
     /// A file the decoder hangs on: given up after the timeout, its host ended, and the next file

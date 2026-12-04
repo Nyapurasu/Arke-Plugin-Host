@@ -125,6 +125,7 @@ pub mod net;
 pub mod path;
 pub mod pdf_text;
 mod pinyin;
+pub use pinyin::{first_reading as pinyin_reading, spellings as pinyin_spellings};
 pub mod rank;
 pub mod remote;
 pub mod scrub;

@@ -206,6 +206,36 @@ impl Recorder {
             self.done.borrow_mut().push(Done::Created(path));
         }
     }
+
+    fn record_item(&self, hr: HRESULT, item: Option<&IShellItem>, now: Option<&IShellItem>) {
+        use crate::types::{FileItemOutcome, FileItemResult};
+        use windows::Win32::UI::Shell::COPYENGINE_S_USER_IGNORED;
+        let Some(results) = self.progress.as_ref().and_then(|p| p.item_results.get()) else {
+            return;
+        };
+        let outcome = if hr.is_ok() && super::finished(hr) {
+            FileItemOutcome::Done(now.and_then(item_path))
+        } else if hr == COPYENGINE_S_USER_IGNORED {
+            FileItemOutcome::Skipped
+        } else if super::is_cancel(hr) {
+            FileItemOutcome::Cancelled
+        } else if hr.is_err() {
+            FileItemOutcome::Failed
+        } else {
+            return;
+        };
+        if let Some(source) = item.and_then(item_path) {
+            let mut results = results.lock();
+            if let Some(existing) = results
+                .iter_mut()
+                .find(|entry| arke_core::path::same(&entry.source, &source))
+            {
+                existing.outcome = outcome;
+            } else {
+                results.push(FileItemResult { source, outcome });
+            }
+        }
+    }
 }
 
 impl IFileOperationProgressSink_Impl for Recorder_Impl {
@@ -240,6 +270,7 @@ impl IFileOperationProgressSink_Impl for Recorder_Impl {
         now: windows::core::Ref<IShellItem>,
     ) -> windows::core::Result<()> {
         self.tick_for(hr);
+        self.record_item(hr, item.as_ref(), now.as_ref());
         self.check(hr, item.as_ref());
         self.relocated(hr, item.as_ref(), now.as_ref());
         Ok(())
@@ -263,6 +294,7 @@ impl IFileOperationProgressSink_Impl for Recorder_Impl {
         now: windows::core::Ref<IShellItem>,
     ) -> windows::core::Result<()> {
         self.tick_for(hr);
+        self.record_item(hr, item.as_ref(), now.as_ref());
         self.check(hr, item.as_ref());
         self.add_bytes(hr, item.as_ref(), now.as_ref(), true);
         self.relocated(hr, item.as_ref(), now.as_ref());
@@ -287,6 +319,7 @@ impl IFileOperationProgressSink_Impl for Recorder_Impl {
         now: windows::core::Ref<IShellItem>,
     ) -> windows::core::Result<()> {
         self.tick_for(hr);
+        self.record_item(hr, item.as_ref(), now.as_ref());
         self.check(hr, item.as_ref());
         self.add_bytes(hr, item.as_ref(), now.as_ref(), false);
         self.created(hr, now.as_ref());

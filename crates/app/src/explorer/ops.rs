@@ -19,11 +19,20 @@ use gpui::{
 };
 
 use super::{AppEvent, Explorer, spawn_thread};
+#[cfg(feature = "plugins")]
+use crate::plugins::file_operations::Completion;
 use crate::shell::WindowRef;
 use crate::shell::{
     ClipboardFiles, FileOp, Landing, OpOutcome, OpProgress, Placed, SettledOp, ShellError, Undo,
 };
 use crate::text_input::{InputEvent, TextInput};
+
+#[cfg(feature = "plugins")]
+fn extension_changes(path: &Path, new_name: &str) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|old| super::confirm::extension_changed(old, new_name))
+}
 
 actions!(
     explorer,
@@ -305,9 +314,18 @@ pub(crate) struct OpFollowUp {
     /// of their properties, placed to run again without them ([`lossy_rerun`]): Arke asks about
     /// them instead of reporting them.
     lossy: Option<Box<SettledOp>>,
+    #[cfg(feature = "plugins")]
+    plugin: Option<crate::plugins::file_operations::Completion>,
 }
 
 impl OpFollowUp {
+    #[cfg(feature = "plugins")]
+    pub(super) fn cancel_plugin(&self, cx: &App) {
+        if let Some(plugin) = &self.plugin {
+            plugin.cancelled(cx);
+        }
+    }
+
     /// Follow-up for the permanent half of a delete split by [`Explorer::ask_no_recycle_bin`]:
     /// same folder and reselect, no "moved to Recycle Bin" notice.
     pub(crate) fn purge_part(follow: &Self) -> Self {
@@ -470,7 +488,7 @@ pub(crate) fn changes_share_list(op: &FileOp) -> bool {
 /// it over, for a copy or move the names its items landed under in the destination (Keep both
 /// gives some new ones) when known, and the items that failed only because the destination can't
 /// keep some of their properties, placed to run again without them ([`lossy_rerun`]).
-type JobOutcome = (
+pub(crate) type JobOutcome = (
     Result<OpOutcome, ShellError>,
     Option<Undo>,
     bool,
@@ -556,10 +574,23 @@ impl JobEnv {
     /// waits for its turn on the drive (listed jobs only), runs it, and verifies copies when set.
     /// Background thread.
     fn run(&self, op: &FileOp, progress: &Arc<OpProgress>) -> JobOutcome {
+        self.run_using(op, progress, |settled| {
+            self.shell.file_op_settled(settled, self.owner, progress)
+        })
+    }
+
+    fn run_using(
+        &self,
+        op: &FileOp,
+        progress: &Arc<OpProgress>,
+        transfer: impl FnOnce(&SettledOp) -> (Result<OpOutcome, ShellError>, Option<Undo>),
+    ) -> JobOutcome {
         // A panic in the copy engine wrapper must still end the job (op center, toast, counters)
         // instead of leaving it running forever.
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_job(op, progress)))
-            .unwrap_or_else(|_| (Err(job_crashed()), None, false, None, None))
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.run_job(op, progress, transfer)
+        }))
+        .unwrap_or_else(|_| (Err(job_crashed()), None, false, None, None))
     }
 
     /// Settles the name conflicts of a copy or move with the user before it runs (see
@@ -575,7 +606,12 @@ impl JobEnv {
             .ok_or(OpOutcome::Done)
     }
 
-    fn run_job(&self, op: &FileOp, progress: &Arc<OpProgress>) -> JobOutcome {
+    fn run_job(
+        &self,
+        op: &FileOp,
+        progress: &Arc<OpProgress>,
+        transfer: impl FnOnce(&SettledOp) -> (Result<OpOutcome, ShellError>, Option<Undo>),
+    ) -> JobOutcome {
         if changes_share_list(op) {
             let refused = std::io::Error::other(t!("error.share_list").into_owned());
             return (Err(refused.into()), None, false, None, None);
@@ -584,6 +620,7 @@ impl JobEnv {
         // only see local and network-share paths.
         let remote = op_paths(op).iter().any(|p| arke_core::remote::is_remote(p));
         if let Some(program) = &self.external_copy
+            && progress.item_results.get().is_none()
             && !remote
             && program.takes(op)
         {
@@ -595,7 +632,7 @@ impl JobEnv {
                 ),
             }
         }
-        let _turn = if op.listed() {
+        let _turn = if op.listed() || progress.item_results.get().is_some() {
             match self.turn(&op_paths(op), progress) {
                 Ok(turn) => Some(turn),
                 Err(outcome) => return (Ok(outcome), None, false, None, None),
@@ -612,11 +649,15 @@ impl JobEnv {
             Ok(settled) => settled,
             // Nothing is left to do (everything skipped): nothing landed.
             Err(OpOutcome::Done) => {
+                #[cfg(feature = "plugins")]
+                crate::plugins::file_operations::record_skipped(op, None, progress);
                 return (Ok(OpOutcome::Done), None, false, Some(Vec::new()), None);
             }
             Err(outcome) => return (Ok(outcome), None, false, None, None),
         };
-        let (result, undo) = self.shell.file_op_settled(&settled, self.owner, progress);
+        #[cfg(feature = "plugins")]
+        crate::plugins::file_operations::record_skipped(op, Some(&settled.op), progress);
+        let (result, undo) = transfer(&settled);
         let result = self.verified(&settled, remote, result, undo.as_ref(), progress);
         // Looked into only when items failed: nothing more to do otherwise.
         let lossy = match &result {
@@ -809,7 +850,7 @@ fn move_virtual_drop(
 }
 
 /// The error a job reports when its thread panicked (logged by the panic hook).
-fn job_crashed() -> ShellError {
+pub(crate) fn job_crashed() -> ShellError {
     std::io::Error::other(t!("ops.crashed").into_owned()).into()
 }
 
@@ -2567,13 +2608,148 @@ impl Explorer {
         cx.notify();
     }
 
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_files_selected(&self, paths: &[PathBuf]) -> bool {
+        if self.search.mode || paths.is_empty() || self.selection.len() != paths.len() {
+            return false;
+        }
+        let mut names = HashSet::with_capacity(paths.len());
+        for path in paths {
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                return false;
+            };
+            if path.parent() != self.current_path()
+                || !self.selection.contains(name)
+                || !names.insert(name)
+            {
+                return false;
+            }
+        }
+        self.view().is_some_and(|view| {
+            for entry in view
+                .iter()
+                .filter(|entry| entry.kind == arke_core::EntryKind::File)
+            {
+                names.remove(entry.name.as_ref());
+                if names.is_empty() {
+                    return true;
+                }
+            }
+            false
+        })
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn run_plugin_file_op(
+        &mut self,
+        op: FileOp,
+        report: crate::plugins::file_operations::Completion,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        if self.confirm_dialog.is_open()
+            || crate::plugins::ui::is_open(window.window_handle().window_id(), cx)
+        {
+            return Err("file_context_changed");
+        }
+        let follow = OpFollowUp {
+            plugin: Some(report),
+            ..OpFollowUp::default()
+        };
+        if crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .warn_extension_change
+        {
+            match &op {
+                FileOp::Rename { path, new_name } if extension_changes(path, new_name) => {
+                    self.ask_extension_change(path.clone(), new_name.clone(), follow, window, cx);
+                    return Ok(());
+                }
+                FileOp::RenameMany { items }
+                    if items
+                        .iter()
+                        .any(|(path, name)| extension_changes(path, name)) =>
+                {
+                    self.ask(
+                        t!("confirm.ext_title").into_owned(),
+                        t!("confirm.ext_batch").into_owned(),
+                        t!("confirm.ext_ok").into_owned(),
+                        false,
+                        super::confirm::ConfirmAction::Op(op, follow),
+                        window,
+                        cx,
+                    );
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        self.run_op(op, follow, cx);
+        Ok(())
+    }
+
     pub(super) fn run_op(&mut self, op: FileOp, follow: OpFollowUp, cx: &mut Context<Self>) {
+        #[cfg(feature = "plugins")]
+        if let Some(plugin) = &follow.plugin {
+            if !plugin.allowed(cx) {
+                return;
+            }
+            let current = match &op {
+                FileOp::Rename { path, .. } => {
+                    self.plugin_files_selected(std::slice::from_ref(path))
+                }
+                FileOp::RenameMany { items } => self.plugin_files_selected(
+                    &items
+                        .iter()
+                        .map(|(path, _)| path.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => true,
+            };
+            if !current {
+                plugin.cancelled(cx);
+                return;
+            }
+        }
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
         self.running.start();
         self.notice.text = None;
-        let (job, progress) = self.track_op(op.verb(), op.subject(), op.listed(), cx);
+        #[cfg(feature = "plugins")]
+        let batch = follow
+            .plugin
+            .as_ref()
+            .filter(|report| report.tracks_items());
+        #[cfg(feature = "plugins")]
+        let subject = op.subject().or_else(|| batch.and_then(Completion::subject));
+        #[cfg(not(feature = "plugins"))]
+        let subject = op.subject();
+        #[cfg(feature = "plugins")]
+        let listed = op.listed() || batch.is_some();
+        #[cfg(not(feature = "plugins"))]
+        let listed = op.listed();
+        let (job, progress) = self.track_op(op.verb(), subject, listed, cx);
+        #[cfg(feature = "plugins")]
+        if follow.plugin.is_some() {
+            progress.item_results.get_or_init(Default::default);
+        }
         spawn_thread("file-op", move || {
+            #[cfg(feature = "plugins")]
+            let (result, undo, _, _, lossy) = if let Some(plugin) = &follow.plugin {
+                plugin.execute(&op, &progress, |commit| {
+                    env.run_job(&op, &progress, |settled| {
+                        commit
+                            .transfer(plugin, settled, &progress)
+                            .unwrap_or_else(|| {
+                                env.shell.file_op_settled(settled, env.owner, &progress)
+                            })
+                    })
+                })
+            } else {
+                env.run(&op, &progress)
+            };
+            #[cfg(not(feature = "plugins"))]
             let (result, undo, _, _, lossy) = env.run(&op, &progress);
             let _ = tx.send(AppEvent::OpFinished {
                 verb: op.verb(),
@@ -2646,6 +2822,10 @@ impl Explorer {
         if let (Some(job), Some(undo)) = (follow.job, undo_id) {
             crate::op_center::OpCenter::set_undo(cx, job, undo);
         }
+        #[cfg(feature = "plugins")]
+        if let Some(plugin) = &follow.plugin {
+            plugin.finish(undo_id.is_some(), cx);
+        }
         // Undone completely: Ctrl+Y can redo it.
         if let (Some(redo), Ok(OpOutcome::Done)) = (follow.redo.clone(), &result) {
             let (original, op) = *redo;
@@ -2699,6 +2879,8 @@ impl Explorer {
         );
         // What a failure offers to try again: nothing after running as administrator.
         let failed_op = follow.op.as_deref().filter(|_| !follow.elevated);
+        #[cfg(feature = "plugins")]
+        let failed_op = failed_op.filter(|_| follow.plugin.is_none());
         match result {
             // Too big for the Recycle Bin: kept, and Arke asks about deleting them permanently
             // (instead of the error toast); other failures still show theirs.

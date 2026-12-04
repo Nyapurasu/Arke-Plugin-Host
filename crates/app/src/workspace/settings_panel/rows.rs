@@ -103,7 +103,7 @@ pub(super) fn set_dropdown(
 }
 
 /// Changes a setting: applies now, saves in the background shortly after.
-pub(in crate::workspace) fn set(cx: &mut App, f: impl FnOnce(&mut Settings)) {
+pub(crate) fn set(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx));
 }
 
@@ -173,10 +173,7 @@ pub(super) fn regroup(
 }
 
 /// A settings group: small heading, one box, hairlines between rows, as in Windows 11 Settings.
-pub(in crate::workspace) fn group(
-    title: Option<Cow<'static, str>>,
-    rows: Vec<AnyElement>,
-) -> AnyElement {
+pub(crate) fn group(title: Option<Cow<'static, str>>, rows: Vec<AnyElement>) -> AnyElement {
     group_with(title, None, rows)
 }
 
@@ -242,7 +239,7 @@ pub(in crate::workspace) fn group_with(
 }
 
 /// A settings row: icon, name (and short description), control on the right. Used inside [`group`].
-pub(in crate::workspace) fn card(
+pub(crate) fn card(
     icon: Icon,
     title: impl Into<SharedString>,
     desc: Option<Cow<'static, str>>,
@@ -748,7 +745,7 @@ pub(crate) fn switch(
     on: bool,
     toggle: impl Fn(&mut Settings) + 'static,
 ) -> AnyElement {
-    switch_with(id, on, toggle, (true, false))
+    switch_action_with(id.into(), on, move |cx| set(cx, &toggle), (true, false))
 }
 
 /// [`switch`] that Tab doesn't stop at and a click doesn't focus, for a flyout over the folder:
@@ -760,24 +757,68 @@ pub(crate) fn flyout_switch(
     toggle: impl Fn(&mut Settings) + 'static,
     claim: bool,
 ) -> AnyElement {
-    switch_with(id, on, toggle, (false, claim))
+    switch_action_with(id.into(), on, move |cx| set(cx, &toggle), (false, claim))
+}
+
+#[cfg(feature = "plugins")]
+pub(crate) fn switch_action(
+    id: impl Into<SharedString>,
+    on: bool,
+    toggle: impl Fn(&mut App) + 'static,
+) -> AnyElement {
+    switch_action_with(id.into(), on, toggle, (true, false))
+}
+
+#[cfg(feature = "plugins")]
+pub(crate) fn inline_switch(
+    id: SharedString,
+    label: Cow<'static, str>,
+    description: Cow<'static, str>,
+    on: bool,
+    toggle: impl Fn(&mut App) + 'static,
+) -> AnyElement {
+    let lit = search::note(&label, Some(&description));
+    let label = SharedString::from(label.into_owned());
+    let description = SharedString::from(description.into_owned());
+    let a11y = crate::a11y::active();
+    let control = switch_action(id.clone(), on, toggle);
+    search::light(
+        div()
+            .id((gpui::ElementId::from("inline-switch"), id))
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .text_size(theme::fs_12())
+            .text_color(theme::text_muted())
+            .when(a11y, |row| {
+                row.child(crate::a11y::described_scope(
+                    label.clone(),
+                    Some(description.clone()),
+                ))
+            })
+            .child(div().max_w(theme::scaled_px(152.)).truncate().child(label))
+            .child(control)
+            .when(a11y, |row| row.child(crate::a11y::end_label_scope()))
+            .tooltip(crate::workspace::tooltip(description)),
+        lit,
+    )
 }
 
 /// `stop`: a Tab stop; `claim`: read as focused (see [`flyout_switch`]).
-fn switch_with(
-    id: &'static str,
+fn switch_action_with(
+    id: SharedString,
     on: bool,
-    toggle: impl Fn(&mut Settings) + 'static,
+    toggle: impl Fn(&mut App) + 'static,
     (stop, claim): (bool, bool),
 ) -> AnyElement {
     crate::components::Switch::new(id, on)
         .when(stop, crate::components::Switch::key_stop)
         .claim(claim)
-        .on_toggle(move |_, _, cx| set(cx, &toggle))
+        .on_toggle(move |_, _, cx| toggle(cx))
         .into_any_element()
 }
 
-pub(in crate::workspace) fn text_button(
+pub(crate) fn text_button(
     id: &'static str,
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,

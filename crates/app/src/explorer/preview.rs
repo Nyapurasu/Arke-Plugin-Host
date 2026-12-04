@@ -69,12 +69,13 @@ mod video;
 mod zoom;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
+use load::{PdfCache, PdfKey};
 pub(super) use pane::preview_frame;
 pub(crate) use pane::{PreviewEvent, PreviewPane, PreviewProps};
 pub(crate) use pdf_pane::RenderedPage;
-use text::TextHead;
 #[cfg(test)]
 pub(crate) use text::take_built_rows_for_test;
+use text::{Reader, TextHead};
 pub(crate) use text::{TextDoc, TextUpdate};
 pub(crate) use video::SEEK_STEP;
 #[cfg(test)]
@@ -371,6 +372,110 @@ pub(crate) struct PaneEdge {
     resized: bool,
     /// Pressed on the edge: where (x), and the pane's width then (until released).
     drag_start: Option<(Pixels, Pixels)>,
+}
+
+#[cfg(feature = "plugins")]
+mod embedded;
+#[cfg(feature = "plugins")]
+pub(crate) use embedded::{EmbeddedPreview, PreviewStatusEvent};
+
+fn release_preview(preview: Option<Preview>, cx: &mut gpui::App) {
+    match preview {
+        Some(Preview {
+            body: PreviewBody::Image { image, .. },
+            ..
+        }) => crate::media::drop_image_later(image, cx),
+        // The cache keeps the pixels; only the GPU copy goes.
+        Some(Preview {
+            body: PreviewBody::Pdf(view),
+            ..
+        }) => {
+            view.pane.release(cx);
+            crate::media::drop_image_later(view.render.image, cx);
+        }
+        Some(Preview {
+            body: PreviewBody::Slides(view),
+            ..
+        }) => view.drop_thumb(cx),
+        _ => {}
+    }
+}
+
+impl Preview {
+    fn apply_data(
+        &mut self,
+        generation: u64,
+        data: PreviewData,
+        reader: Option<Reader>,
+        cache: Option<&mut PdfCache>,
+    ) {
+        self.body = match data {
+            PreviewData::Image {
+                image,
+                width,
+                height,
+                info,
+            } => PreviewBody::Image {
+                image,
+                width,
+                height,
+                info,
+            },
+            PreviewData::Text(head) => PreviewBody::Text {
+                encoding: head.encoding,
+                doc: Rc::new(TextDoc::new(generation, head, reader)),
+                inner: None,
+            },
+            PreviewData::Gzip { inner, text } => match text {
+                Some((lines, encoding)) => PreviewBody::Text {
+                    doc: Rc::new(TextDoc::new(
+                        generation,
+                        TextHead {
+                            lines,
+                            encoding,
+                            source: None,
+                        },
+                        None,
+                    )),
+                    encoding,
+                    inner: Some(inner),
+                },
+                None => PreviewBody::Gzip(inner),
+            },
+            PreviewData::Pdf {
+                page,
+                target,
+                render,
+            } => {
+                if let Some(cache) = cache {
+                    cache.put(
+                        PdfKey::new(&self.path, &self.entry, page, target),
+                        render.clone(),
+                    );
+                }
+                PreviewBody::Pdf(PdfView {
+                    page,
+                    render,
+                    target,
+                    pending: None,
+                    pane: pdf_pane::PanePages::default(),
+                })
+            }
+            PreviewData::Markdown(doc) => PreviewBody::Markdown(Arc::new(doc)),
+            PreviewData::Archive(listing) => PreviewBody::Archive(Arc::new(listing)),
+            PreviewData::Folder { entries, total } => PreviewBody::Folder {
+                entries: Arc::new(entries),
+                total,
+            },
+            PreviewData::Document(doc) => PreviewBody::Document(Arc::new(doc)),
+            PreviewData::Workbook(book) => PreviewBody::Workbook(WorkbookView::new(book)),
+            PreviewData::Slides { deck, thumb } => {
+                PreviewBody::Slides(SlidesView::new(deck, thumb))
+            }
+            PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
+            PreviewData::Nothing => PreviewBody::Nothing,
+        };
+    }
 }
 
 impl Explorer {

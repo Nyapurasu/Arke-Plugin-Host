@@ -76,6 +76,10 @@ fn hits(cx: &mut VisualTestContext) -> Vec<(usize, String)> {
         .filter(|n| n.role() == "ListBoxOption")
         .map(|n| {
             let label = n.label();
+            #[cfg(feature = "plugins")]
+            if let Some(title) = label.strip_suffix(", Test plugin") {
+                return (7, title.to_owned());
+            }
             pages
                 .iter()
                 .enumerate()
@@ -92,6 +96,275 @@ fn target(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, Option<
     read_settings(ws, cx, |p, _| p.search_target_for_test()).expect("Settings is open")
 }
 
+#[cfg(feature = "plugins")]
+fn plugin_window(cx: &VisualTestContext) -> VisualTestContext {
+    use crate::plugins::settings_page::PluginSettingsWindow;
+    let handles: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter(|window| window.downcast::<PluginSettingsWindow>().is_some())
+        .collect();
+    assert_eq!(handles.len(), 1, "one separate plugin settings window");
+    VisualTestContext::from_window(handles[0], cx)
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_install_reviews_permissions_before_offering_restart(cx: &mut TestAppContext) {
+    let (_, cx) = settings_window(cx);
+    let id = "org.arke.test";
+    let enabled = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let store = crate::settings::SettingsStore::global(cx);
+            store
+                .read(cx)
+                .settings
+                .plugins
+                .entries
+                .get(id)
+                .is_some_and(|entry| entry.enabled)
+        })
+    };
+    cx.update(|window, cx| {
+        crate::plugins::install_test_settings(cx);
+        let store = crate::settings::SettingsStore::global(cx);
+        store.update(cx, |store, cx| {
+            store.update(|settings| settings.plugins.enabled = true, cx);
+        });
+        let owner = window.window_handle();
+        cx.defer(move |cx| crate::plugins::settings_page::after_install(id, owner, cx));
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("plugin-enable-review").is_some());
+    assert!(cx.debug_bounds("plugin-restart-prompt").is_none());
+    assert!(!enabled(cx));
+    cx.simulate_keystrokes("tab enter");
+    settle(cx);
+    assert!(enabled(cx));
+    assert!(cx.debug_bounds("plugin-restart-prompt").is_some());
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(enabled(cx));
+    assert!(cx.debug_bounds("plugin-restart-prompt").is_none());
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_options_can_be_found_and_changed_in_settings(cx: &mut TestAppContext) {
+    let (_, cx) = settings_window(cx);
+    cx.update(|_, cx| crate::plugins::install_test_settings(cx));
+    settle(cx);
+    let matches = search(cx, "Follow test signals");
+    assert!(
+        matches
+            .iter()
+            .any(|(page, title)| *page == 7 && title == "Follow test signals")
+    );
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let toggle = "plugin-toggle-org.arke.test-follow";
+    assert!(cx.debug_bounds(toggle).is_none());
+    let mut settings = plugin_window(cx);
+    settle(&mut settings);
+    assert!(settings.debug_bounds("plugin-settings-window").is_some());
+    assert!(settings.debug_bounds("settings-search-target").is_some());
+    for selector in [
+        "plugin-update-zip",
+        "plugin-update",
+        "plugin-rollback",
+        "plugin-uninstall",
+    ] {
+        assert!(
+            cx.debug_bounds(selector).is_some(),
+            "{selector} on the Plugins page"
+        );
+        assert!(
+            settings.debug_bounds(selector).is_none(),
+            "{selector} in the options window"
+        );
+    }
+    let bounds = settings
+        .debug_bounds(toggle)
+        .expect("plugin toggle visible");
+    settings.simulate_click(bounds.center(), gpui::Modifiers::default());
+    settle(&mut settings);
+    assert_eq!(
+        cx.update(|_, cx| {
+            let store = crate::settings::SettingsStore::global(cx);
+            store.read(cx).settings.plugins.entries["org.arke.test"].settings["follow"].clone()
+        }),
+        serde_json::Value::Bool(true)
+    );
+    let handle = settings.update(|window, _| window.window_handle());
+    let button = cx
+        .debug_bounds("plugin-settings")
+        .expect("settings entry visible");
+    cx.simulate_click(button.center(), gpui::Modifiers::default());
+    let mut reopened = plugin_window(cx);
+    assert_eq!(reopened.update(|window, _| window.window_handle()), handle);
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn enabling_a_plugin_requires_one_permission_review(cx: &mut TestAppContext) {
+    let (_, cx) = settings_window(cx);
+    cx.update(|_, cx| crate::plugins::install_test_settings(cx));
+    settle(cx);
+    assert!(
+        search(cx, "Installed plugins")
+            .iter()
+            .any(|(page, title)| *page == 7 && title == "Installed plugins")
+    );
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let bounds = cx.debug_bounds(selector).expect(selector);
+        cx.simulate_click(bounds.center(), gpui::Modifiers::default());
+        settle(cx);
+    };
+    let entry = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let store = crate::settings::SettingsStore::global(cx);
+            let prefs = serde_json::to_value(&store.read(cx).settings.plugins).unwrap();
+            prefs["entries"]["org.arke.test"].clone()
+        })
+    };
+    click(cx, "plugin-enable");
+    assert!(cx.debug_bounds("plugin-enable-review").is_some());
+    assert!(entry(cx).is_null());
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(entry(cx).is_null());
+
+    click(cx, "plugin-enable");
+    cx.simulate_keystrokes("tab enter");
+    settle(cx);
+    let approved = entry(cx);
+    assert_eq!(approved["enabled"], true);
+    assert_eq!(approved["approval"]["package"], "test");
+    assert_eq!(
+        approved["approval"]["permissions"],
+        serde_json::json!(["enable_index"])
+    );
+    assert_eq!(approved["approval"]["reviewed"], true);
+    assert_eq!(approved["keep_running"], false);
+    assert!(cx.debug_bounds("plugin-install-zip").is_some());
+    assert!(cx.debug_bounds("plugin-folder").is_some());
+    assert!(cx.debug_bounds("plugin-install").is_none());
+    assert!(cx.debug_bounds("plugin-refresh").is_none());
+
+    let resident = "plugin-keep-running-org.arke.test";
+    let actions = cx.debug_bounds("plugin-actions-org.arke.test").unwrap();
+    let centers = [
+        resident,
+        "plugin-disable",
+        "plugin-settings",
+        "plugin-uninstall",
+    ]
+    .map(|selector| cx.debug_bounds(selector).expect(selector).center());
+    assert!(centers.iter().all(|center| actions.contains(center)));
+    assert!(
+        centers
+            .windows(2)
+            .all(|pair| { pair[0].x < pair[1].x && f32::from(pair[1].y - pair[0].y).abs() <= 1. })
+    );
+    click(cx, resident);
+    assert_eq!(entry(cx)["keep_running"], true);
+    click(cx, "plugin-settings");
+    let mut settings = plugin_window(cx);
+    settle(&mut settings);
+    assert!(settings.debug_bounds(resident).is_none());
+    assert!(settings.debug_bounds("plugin-keep-running").is_none());
+    click(cx, "plugin-disable");
+    assert_eq!(entry(cx)["enabled"], false);
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_integer_and_path_settings_can_be_edited(cx: &mut TestAppContext) {
+    let (_, cx) = settings_window(cx);
+    cx.update(|_, cx| crate::plugins::install_test_settings(cx));
+    settle(cx);
+    let saved = |cx: &mut VisualTestContext, key: &str| {
+        cx.update(|_, cx| {
+            let store = crate::settings::SettingsStore::global(cx);
+            store
+                .read(cx)
+                .settings
+                .plugins
+                .entries
+                .get("org.arke.test")
+                .and_then(|entry| entry.settings.get(key))
+                .cloned()
+        })
+    };
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let bounds = cx.debug_bounds(selector).expect(selector);
+        cx.simulate_click(bounds.center(), gpui::Modifiers::default());
+        settle(cx);
+    };
+
+    assert!(!search(cx, "Test result limit").is_empty());
+    cx.simulate_keystrokes("enter");
+    let mut settings = plugin_window(cx);
+    settle(&mut settings);
+    let field = settings.debug_bounds("plugin-input-limit").unwrap();
+    settings.simulate_click(
+        gpui::point(field.center().x, field.top() + gpui::px(10.)),
+        gpui::Modifiers::default(),
+    );
+    settings.simulate_keystrokes("ctrl-a");
+    settings.simulate_input("201");
+    settings.simulate_keystrokes("enter");
+    assert_eq!(saved(cx, "limit"), None);
+    settings.simulate_keystrokes("ctrl-a");
+    settings.simulate_input("84");
+    settle(&mut settings);
+    click(&mut settings, "plugin-integer-save");
+    assert_eq!(saved(cx, "limit"), Some(serde_json::json!(84)));
+
+    assert!(!search(cx, "Test excluded paths").is_empty());
+    cx.simulate_keystrokes("enter");
+    settle(&mut settings);
+    click(&mut settings, "plugin-path-add-folder");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && options.multiple);
+        Some(vec![
+            r"C:\Work".into(),
+            r"c:/work/".into(),
+            r"D:\Media".into(),
+        ])
+    });
+    settle(&mut settings);
+    assert_eq!(
+        saved(cx, "paths"),
+        Some(serde_json::json!([r"C:\Work", r"D:\Media"]))
+    );
+    click(&mut settings, "plugin-path-add-file");
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories);
+        None
+    });
+    settle(&mut settings);
+    click(&mut settings, "plugin-path-remove");
+    assert_eq!(saved(cx, "paths").unwrap().as_array().unwrap().len(), 1);
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_search_settings_opens_the_index_section(cx: &mut TestAppContext) {
+    let (ws, cx) = settings_window(cx);
+    settings_category(cx, &t!("settings.appearance"));
+    settle(cx);
+    assert!(cx.debug_bounds("global-search").is_none());
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| ws.open_plugin_search_settings(window, cx));
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("global-search").is_some());
+}
+
 /// The names of the pages, in order.
 fn page_names() -> Vec<String> {
     [
@@ -102,6 +375,8 @@ fn page_names() -> Vec<String> {
         "settings.search",
         "settings.context_menu",
         "settings.shortcuts",
+        #[cfg(feature = "plugins")]
+        "plugins.title",
         "settings.about",
     ]
     .iter()
@@ -158,7 +433,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
         (4, t!("settings.global_search")),
         (5, t!("openwith.title")),
         (6, t!("settings.shortcuts")),
-        (7, t!("whats_new.auto")),
+        (page_names().len() - 1, t!("whats_new.auto")),
     ];
     cx.simulate_keystrokes("ctrl-f");
     for (page, title) in cases {

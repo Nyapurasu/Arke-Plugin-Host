@@ -963,6 +963,14 @@ pub(crate) fn snapshot(order: Option<&[isize]>) -> Snapshot {
     Snapshot { windows }
 }
 
+#[cfg(feature = "plugins")]
+pub(crate) fn published_window(id: u64) -> Option<Arc<WindowState>> {
+    WINDOWS
+        .lock()
+        .get(&id)
+        .map(|entry| Arc::clone(&entry.state))
+}
+
 // ─── Command line
 
 /// Writes a reply to the launching terminal (or wherever stdout goes) and returns the exit code:

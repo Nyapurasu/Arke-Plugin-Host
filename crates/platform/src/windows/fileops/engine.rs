@@ -13,9 +13,9 @@ use windows::Win32::System::Com::{
     IClassFactory,
 };
 use windows::Win32::UI::Shell::{
-    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NO_UI, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR,
-    FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING, FOFX_RECYCLEONDELETE, FOFX_REQUIREELEVATION,
-    FileOperation, IFileOperation, IFileOperationProgressSink, IShellItem,
+    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NO_CONNECTED_ELEMENTS, FOF_NO_UI, FOF_NOCONFIRMATION,
+    FOF_NOCONFIRMMKDIR, FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING, FOFX_RECYCLEONDELETE,
+    FOFX_REQUIREELEVATION, FileOperation, IFileOperation, IFileOperationProgressSink, IShellItem,
     SHCreateItemFromParsingName,
 };
 use windows::core::PCWSTR;
@@ -150,6 +150,9 @@ pub(super) fn perform_recorded(
         _ => None,
     });
     let cancel = progress.clone();
+    let selected_files = progress
+        .as_ref()
+        .is_some_and(|p| p.item_results.get().is_some());
     let recorder: IFileOperationProgressSink = Recorder {
         done: std::cell::RefCell::new(Vec::new()),
         progress,
@@ -161,8 +164,8 @@ pub(super) fn perform_recorded(
     let mut failed = Vec::new();
     let mut unrecorded = false;
     let mut direct = Vec::new();
-    // Run as administrator, everything goes through the engine: only it runs elevated.
-    let engine_part = if elevate {
+    // Only the engine runs elevated or reports each selected item through the recorder.
+    let engine_part = if elevate || selected_files {
         Some(std::borrow::Cow::Borrowed(op))
     } else {
         direct_part(op, cancel.as_deref(), &mut direct, &mut failed)
@@ -171,12 +174,15 @@ pub(super) fn perform_recorded(
         Some(part) => run(
             &part,
             owner,
-            silent,
             Some(&recorder),
             &mut failed,
             &mut unrecorded,
             settled,
-            elevate,
+            EngineOptions {
+                silent,
+                selected_files,
+                elevate,
+            },
         ),
         None => Ok(OpOutcome::Done),
     };
@@ -439,11 +445,18 @@ fn unqueued(path: &Path, error: &windows::core::Error) -> Option<ItemFailure> {
     ))
 }
 
+#[derive(Default)]
+pub(super) struct EngineOptions {
+    pub(super) silent: bool,
+    pub(super) selected_files: bool,
+    pub(super) elevate: bool,
+}
+
 /// Runs `op` through the copy engine. Items to delete that the engine can't even take (their
 /// names, say) go to `skipped` while the rest still run; items already gone are left out.
 /// `unrecorded` is set when the engine ran without taking `sink`, so the sink saw none of it.
 /// `settled`: for a copy or move, where its items land (without it, under their own names into
-/// the destination); `elevate`: run as administrator.
+/// the destination).
 #[expect(
     clippy::too_many_lines,
     reason = "each kind of operation queued in turn"
@@ -451,13 +464,17 @@ fn unqueued(path: &Path, error: &windows::core::Error) -> Option<ItemFailure> {
 pub(super) fn run(
     op: &FileOp,
     owner: Option<WindowRef>,
-    silent: bool,
     sink: Option<&IFileOperationProgressSink>,
     skipped: &mut Vec<ItemFailure>,
     unrecorded: &mut bool,
     settled: Option<&SettledOp>,
-    elevate: bool,
+    options: EngineOptions,
 ) -> Result<OpOutcome, PlatformError> {
+    let EngineOptions {
+        silent,
+        selected_files,
+        elevate,
+    } = options;
     let _com = Com::init()?;
     let fo: IFileOperation = if elevate {
         // SAFETY: COM is initialized on this thread.
@@ -471,6 +488,9 @@ pub(super) fn run(
     } else {
         FILEOPERATION_FLAGS(0)
     };
+    if selected_files {
+        flags |= FOF_NO_CONNECTED_ELEMENTS;
+    }
     // IFileOperation arguments below are valid interfaces or wide strings that outlive the
     // calls; per-item sinks are always None.
     match op {

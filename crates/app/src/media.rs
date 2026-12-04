@@ -234,9 +234,21 @@ impl MediaKey {
         if let Some(key) = Self::type_icon(entry) {
             return Some(key);
         }
-        let (kind, px) = if wants_system_icon(entry) {
-            (MediaKind::SystemIcon, 0)
-        } else if can_video_thumbnail(entry)
+        if wants_system_icon(entry) {
+            return Some(Self {
+                path,
+                modified: entry.modified,
+                size: entry.size,
+                kind: MediaKind::SystemIcon,
+                px: 0,
+            });
+        }
+        Self::picture_at(path, entry, thumbnail_px?)
+    }
+
+    /// Key for a content thumbnail at an existing cache size.
+    pub(crate) fn picture_at(path: PathBuf, entry: &Entry, px: u32) -> Option<Self> {
+        let kind = if can_video_thumbnail(entry)
             || can_audio_thumbnail(entry)
             || maybe_transport_stream(entry)
             || can_office_thumbnail(entry)
@@ -244,14 +256,13 @@ impl MediaKey {
             // Made by Windows in the thumbnail host. A `.ts` file is a video only if its first
             // bytes say so, which the loader reads (D703): TypeScript keeps its icon. An Office
             // document without a thumbnail from Windows keeps its icon too.
-            (MediaKind::Video, thumbnail_px?)
+            MediaKind::Video
         } else if can_pdf_thumbnail(entry) {
-            (MediaKind::Pdf, thumbnail_px?)
+            MediaKind::Pdf
+        } else if can_thumbnail(entry) {
+            MediaKind::Thumbnail
         } else {
-            (
-                MediaKind::Thumbnail,
-                thumbnail_px.filter(|_| can_thumbnail(entry))?,
-            )
+            return None;
         };
         Some(Self {
             path,
@@ -331,6 +342,95 @@ impl MediaKey {
             px: self.px,
         }
     }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn associated_icon(extension: &str, px: u32) -> Self {
+        Self::plugin_icon(
+            PathBuf::from(format!("{TYPE_ICON_PREFIX}{extension}")),
+            None,
+            px,
+        )
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_icon(path: PathBuf, entry: Option<&Entry>, px: u32) -> Self {
+        entry.and_then(Self::type_icon).map_or_else(
+            || Self {
+                path,
+                modified: entry.and_then(|entry| entry.modified),
+                size: entry.map_or(0, |entry| entry.size),
+                kind: MediaKind::SystemIcon,
+                px,
+            },
+            |key| key.with_icon_px(px),
+        )
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn load_for_plugin(
+        &self,
+        services: &Services,
+        deadline: std::time::Instant,
+        cancelled: &flume::Receiver<()>,
+    ) -> Result<Option<Thumbnail>, crate::shell::ShellError> {
+        let shell = services.shell.as_ref();
+        match self.kind {
+            MediaKind::Thumbnail => Ok(load_image_thumbnail(self, services.fs.as_ref())),
+            MediaKind::SystemIcon | MediaKind::FolderIcon => Ok(load_icon(self, shell)),
+            MediaKind::Video | MediaKind::Pdf => load_shell_thumbnail(self, |path, px| {
+                crate::thumb_host::plugin_thumbnail(
+                    path,
+                    px,
+                    self.kind == MediaKind::Pdf,
+                    deadline,
+                    cancelled,
+                )
+                .map_err(|error| std::io::Error::other(error).into())
+            }),
+        }
+    }
+}
+
+fn load_image_thumbnail(key: &MediaKey, fs: &dyn arke_core::Fs) -> Option<Thumbnail> {
+    let design = key
+        .path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .and_then(|ext| design_file(&ext.to_ascii_lowercase()));
+    let thumb = thumb_cache().load(&key.thumb_key(), || match design {
+        // Only the part that holds the picture is read, however big the file is.
+        Some(design) => arke_core::thumbs::design_thumbnail(fs, &key.path, design, key.px.max(1)),
+        None => fs
+            .read(&key.path, MAX_THUMBNAIL_SOURCE)
+            .ok()
+            .and_then(|bytes| decode_thumbnail(&bytes, key.px.max(1)).ok()),
+    });
+    if design.is_some() && thumb.is_none() {
+        remember_no_preview(key);
+    }
+    thumb
+}
+
+fn load_icon(key: &MediaKey, shell: &dyn crate::shell::Shell) -> Option<Thumbnail> {
+    match key.type_icon_extension() {
+        Some(ext) => shell.type_icon(ext, key.px),
+        None => shell.file_icon(&key.path, icon_request_px(key.px)),
+    }
+    .and_then(|icon| fit_icon(icon, key.px))
+}
+
+fn load_shell_thumbnail(
+    key: &MediaKey,
+    render: impl FnOnce(&Path, u32) -> Result<Option<Thumbnail>, crate::shell::ShellError>,
+) -> Result<Option<Thumbnail>, crate::shell::ShellError> {
+    let mut error = None;
+    let image = thumb_cache().load(&key.thumb_key(), || {
+        render(&key.path, key.px.max(1)).unwrap_or_else(|err| {
+            error = Some(err);
+            None
+        })
+    });
+    error.map_or(Ok(image), Err)
 }
 
 enum MediaEvent {
@@ -344,6 +444,13 @@ enum MediaEvent {
 struct GlobalMedia(Entity<MediaStore>);
 
 impl Global for GlobalMedia {}
+
+#[cfg(feature = "plugins")]
+pub(crate) enum PluginCache {
+    Miss,
+    Unavailable,
+    Image(Arc<RenderImage>),
+}
 
 pub(crate) struct MediaStore {
     services: Services,
@@ -625,27 +732,7 @@ impl MediaStore {
             Loader::new("thumbnail", 3, move |key: &MediaKey| {
                 #[cfg(test)]
                 THUMBNAIL_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let design = key
-                    .path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .and_then(|ext| design_file(&ext.to_ascii_lowercase()));
-                let thumb = thumb_cache().load(&key.thumb_key(), || match design {
-                    // Only the part that holds the picture is read, however big the file is.
-                    Some(design) => arke_core::thumbs::design_thumbnail(
-                        fs.as_ref(),
-                        &key.path,
-                        design,
-                        key.px.max(1),
-                    ),
-                    None => fs
-                        .read(&key.path, MAX_THUMBNAIL_SOURCE)
-                        .ok()
-                        .and_then(|bytes| decode_thumbnail(&bytes, key.px.max(1)).ok()),
-                });
-                if design.is_some() && thumb.is_none() {
-                    remember_no_preview(key);
-                }
+                let thumb = load_image_thumbnail(key, fs.as_ref());
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
             })
         };
@@ -664,13 +751,10 @@ impl MediaStore {
                         key.px
                     };
                     folder_icon(fs.as_ref(), shell.as_ref(), &key.path, px)
+                        .and_then(|icon| fit_icon(icon, key.px))
                 } else {
-                    match key.type_icon_extension() {
-                        Some(ext) => shell.type_icon(ext, key.px),
-                        None => shell.file_icon(&key.path, icon_request_px(key.px)),
-                    }
-                }
-                .and_then(|icon| fit_icon(icon, key.px));
+                    load_icon(key, shell.as_ref())
+                };
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), icon));
             })
         };
@@ -694,19 +778,12 @@ impl MediaStore {
                     failed.lock().insert(thumb_key);
                     None
                 } else {
-                    let mut unavailable = false;
-                    let made = thumb_cache().load(&thumb_key, || {
-                        shell
-                            .video_thumbnail(&key.path, key.px.max(1))
-                            .unwrap_or_else(|_| {
-                                unavailable = true;
-                                None
-                            })
-                    });
-                    if unavailable {
+                    let Ok(made) =
+                        load_shell_thumbnail(key, |path, px| shell.video_thumbnail(path, px))
+                    else {
                         let _ = tx.send(MediaEvent::Unavailable(key.clone()));
                         return;
-                    }
+                    };
                     if made.is_none() {
                         failed.lock().insert(thumb_key);
                     }
@@ -723,19 +800,11 @@ impl MediaStore {
             // (encrypted, damaged) stays a type icon: the store remembers the `None`. A host that
             // can't be asked at all says nothing about the file, so nothing is remembered.
             Loader::new("pdf-thumbnail", 2, move |key: &MediaKey| {
-                let mut unavailable = false;
-                let thumb = thumb_cache().load(&key.thumb_key(), || {
-                    shell
-                        .pdf_thumbnail(&key.path, key.px.max(1))
-                        .unwrap_or_else(|_| {
-                            unavailable = true;
-                            None
-                        })
-                });
-                if unavailable {
+                let Ok(thumb) = load_shell_thumbnail(key, |path, px| shell.pdf_thumbnail(path, px))
+                else {
                     let _ = tx.send(MediaEvent::Unavailable(key.clone()));
                     return;
-                }
+                };
                 let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
             })
         };
@@ -807,10 +876,45 @@ impl MediaStore {
 
     fn insert(&mut self, key: MediaKey, thumb: Option<Thumbnail>) {
         let image = thumb.and_then(to_render_image);
+        self.insert_image(key, image);
+    }
+
+    fn insert_image(&mut self, key: MediaKey, image: Option<Arc<RenderImage>>) {
         let pixels = image.as_deref().map_or(0, image_bytes);
         // A copy made while one was already here (decoded in the frame while the loader made it
         // too) was never drawn: dropping it is enough.
         drop(self.decoded.insert(key, image, pixels));
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn cached_for_plugin(key: &MediaKey, cx: &App) -> PluginCache {
+        let Some(global) = cx.try_global::<GlobalMedia>() else {
+            return PluginCache::Miss;
+        };
+        let store = global.0.read(cx);
+        if store.decoded.contains(key) {
+            store
+                .get(key)
+                .map_or(PluginCache::Unavailable, PluginCache::Image)
+        } else {
+            PluginCache::Miss
+        }
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn remember_for_plugin(key: MediaKey, image: Arc<RenderImage>, cx: &mut App) {
+        if let Some(store) = cx
+            .try_global::<GlobalMedia>()
+            .map(|global| global.0.clone())
+        {
+            store.update(cx, |store, cx| {
+                if !store.decoded.contains(&key) {
+                    store.insert_image(key, Some(image));
+                    store.evict(cx);
+                    cx.notify();
+                }
+            });
+        }
     }
 
     /// Frees the least recently used decoded images over the budget, except the ones a view wants
