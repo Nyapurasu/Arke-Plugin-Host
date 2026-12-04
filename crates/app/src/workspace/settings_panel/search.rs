@@ -42,6 +42,19 @@ pub(super) struct Row {
     pub(super) desc: Option<SharedString>,
     /// The page itself (its name in the category list): going there lights no row.
     pub(super) whole_page: bool,
+    #[cfg(feature = "plugins")]
+    plugin_setting: Option<PluginSetting>,
+}
+
+#[cfg(feature = "plugins")]
+use crate::plugins::settings_page::SettingRow;
+
+#[cfg(feature = "plugins")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PluginSetting {
+    plugin: SharedString,
+    name: SharedString,
+    row: SettingRow,
 }
 
 /// The row a hit went to, lit while it is drawn.
@@ -131,6 +144,8 @@ impl Search {
                 title: title.clone(),
                 desc: None,
                 whole_page: true,
+                #[cfg(feature = "plugins")]
+                plugin_setting: None,
             })
             .collect();
         all.extend(rows);
@@ -189,6 +204,8 @@ pub(super) fn note(title: &str, desc: Option<&str>) -> Option<usize> {
                 title: SharedString::from(title.to_owned()),
                 desc: desc.map(|d| SharedString::from(d.to_owned())),
                 whole_page: false,
+                #[cfg(feature = "plugins")]
+                plugin_setting: None,
             });
         }
         let hit = b
@@ -201,6 +218,32 @@ pub(super) fn note(title: &str, desc: Option<&str>) -> Option<usize> {
             None
         }
     })
+}
+
+#[cfg(feature = "plugins")]
+pub(crate) fn note_plugin_setting(
+    plugin: &str,
+    name: &str,
+    option: &str,
+    title: &str,
+    desc: Option<&str>,
+) {
+    BUILD.with_borrow_mut(|b| {
+        if let Some(rows) = &mut b.rows {
+            let desc = desc.map_or_else(|| name.to_owned(), |desc| format!("{name} · {desc}"));
+            rows.push(Row {
+                page: b.page,
+                title: title.to_owned().into(),
+                desc: Some(desc.into()),
+                whole_page: false,
+                plugin_setting: Some(PluginSetting {
+                    plugin: plugin.to_owned().into(),
+                    name: name.to_owned().into(),
+                    row: SettingRow::Option(option.to_owned().into()),
+                }),
+            });
+        }
+    });
 }
 
 /// A row made on the current page was dropped before it was shown.
@@ -227,6 +270,17 @@ pub(super) fn light<E>(el: E, lit: Option<usize>) -> AnyElement
 where
     E: IntoElement + Styled + ParentElement + 'static,
 {
+    light_with_reveal(el, lit, || REVEAL.replace(false))
+}
+
+pub(crate) fn light_with_reveal<E>(
+    el: E,
+    lit: Option<usize>,
+    reveal: impl Fn() -> bool + 'static,
+) -> AnyElement
+where
+    E: IntoElement + Styled + ParentElement + 'static,
+{
     let Some(serial) = lit else {
         return el.into_any_element();
     };
@@ -240,8 +294,8 @@ where
                 .size_full()
                 .child(
                     canvas(
-                        |bounds, window, _| {
-                            if REVEAL.replace(false) {
+                        move |bounds, window, _| {
+                            if reveal() {
                                 crate::keynav::show(bounds, window);
                             }
                         },
@@ -291,7 +345,15 @@ fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> 
     let mut seen = std::collections::HashSet::new();
     let mut found: Vec<(bool, Row)> = Vec::new();
     for row in rows {
-        if !seen.insert((row.page, row.title.clone())) {
+        let key = (row.page, &row.title);
+        #[cfg(feature = "plugins")]
+        let key = (
+            key,
+            row.plugin_setting
+                .as_ref()
+                .map(|target| (&target.plugin, &target.row)),
+        );
+        if !seen.insert(key) {
             continue;
         }
         let title = texts(&row.title);
@@ -351,16 +413,22 @@ fn results_list(
     cursor: Option<usize>,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
-    let page_name = |page: usize| pages.get(page).map_or_default(|(t, _)| t.clone());
+    let page_name = |hit: &Row| {
+        #[cfg(feature = "plugins")]
+        if let Some(setting) = &hit.plugin_setting {
+            return setting.name.clone();
+        }
+        pages.get(hit.page).map_or_default(|(t, _)| t.clone())
+    };
     let announce = cursor
         .and_then(|ix| hits.get(ix))
-        .map(|hit| crate::a11y::item_label(&hit.title, &[page_name(hit.page)]));
+        .map(|hit| crate::a11y::item_label(&hit.title, &[page_name(hit)]));
     let rows: Vec<AnyElement> = hits
         .iter()
         .enumerate()
         .map(|(ix, hit)| {
             let icon = pages.get(hit.page).map_or(Icon::Settings, |(_, i)| *i);
-            hit_row(ix, hit, icon, page_name(hit.page), cursor == Some(ix), cx)
+            hit_row(ix, hit, icon, page_name(hit), cursor == Some(ix), cx)
         })
         .collect();
     let empty = rows.is_empty();
@@ -585,7 +653,10 @@ impl SettingsPanel {
         crate::components::Switch::settle();
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.search.jumps += 1;
-        self.search.flash = (!hit.whole_page).then(|| Flash {
+        let highlight = !hit.whole_page;
+        #[cfg(feature = "plugins")]
+        let highlight = highlight && hit.plugin_setting.is_none();
+        self.search.flash = highlight.then(|| Flash {
             page: hit.page,
             title: hit.title.clone(),
             serial: self.search.jumps,
@@ -598,6 +669,18 @@ impl SettingsPanel {
         input.update(cx, |i, cx| i.set_text("", cx));
         window.focus(&focus, cx);
         cx.notify();
+        #[cfg(feature = "plugins")]
+        if let Some(setting) = hit.plugin_setting {
+            let owner = window.window_handle();
+            cx.defer(move |cx| {
+                crate::plugins::settings_page::open_window(
+                    &setting.plugin,
+                    Some(setting.row),
+                    owner,
+                    cx,
+                );
+            });
+        }
     }
 
     /// The page shown and the row a hit lit there, if any.
@@ -620,6 +703,8 @@ mod tests {
             title: SharedString::from(title.to_owned()),
             desc: desc.map(|d| SharedString::from(d.to_owned())),
             whole_page: false,
+            #[cfg(feature = "plugins")]
+            plugin_setting: None,
         }
     }
 

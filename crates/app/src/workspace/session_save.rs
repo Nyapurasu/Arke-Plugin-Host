@@ -49,6 +49,10 @@ impl Workspace {
         let mut tabs: Vec<crate::settings::SessionTab> = Vec::with_capacity(self.tabs.len());
         let mut shown_tabs = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
+            #[cfg(feature = "plugins")]
+            if self.plugin_tab(tab.view().entity_id()).is_some() {
+                continue;
+            }
             let panes: Vec<PathBuf> = tab
                 .panes
                 .iter()
@@ -80,7 +84,7 @@ impl Workspace {
                     other: serde_json::Map::new(),
                 });
         crate::settings::Session {
-            active: self.active.min(tabs.len().saturating_sub(1)),
+            active: self.session_active_index(tabs.len()),
             tabs,
             workspace,
             other: serde_json::Map::new(),
@@ -97,6 +101,10 @@ impl Workspace {
         let mut kept = 0;
         let mut shown_tabs = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
+            #[cfg(feature = "plugins")]
+            if self.plugin_tab(tab.view().entity_id()).is_some() {
+                continue;
+            }
             let saved_tab = saved.tabs.get(kept);
             let mut panes = 0;
             for (n, path) in tab
@@ -145,12 +153,29 @@ impl Workspace {
             .filter(|_| !shown_tabs.is_empty())
             .map(|s| (s.name(), shown_tabs.as_slice()));
         kept == saved.tabs.len()
-            && saved.active == self.active.min(kept.saturating_sub(1))
+            && saved.active == self.session_active_index(kept)
             && saved
                 .workspace
                 .as_ref()
                 .map(|w| (w.name.as_str(), w.tabs.as_slice()))
                 == workspace
+    }
+
+    fn session_active_index(&self, kept: usize) -> usize {
+        #[cfg(feature = "plugins")]
+        let skipped = if self.pages.plugin_tabs.is_empty() {
+            0
+        } else {
+            self.tabs[..self.active]
+                .iter()
+                .filter(|tab| self.plugin_tab(tab.view().entity_id()).is_some())
+                .count()
+        };
+        #[cfg(not(feature = "plugins"))]
+        let skipped = 0;
+        self.active
+            .saturating_sub(skipped)
+            .min(kept.saturating_sub(1))
     }
 
     /// Saves this window's tabs in the session whenever they change (open, close, reorder,

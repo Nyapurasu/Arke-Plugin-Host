@@ -2957,6 +2957,14 @@ pub enum WindowKind {
     /// implementation reject it with [`popup::PopupNotSupportedError`].
     AnchoredPopup(popup::PopupOptions),
 
+    /// A non-activating child that fills the client area of a Win32 parent on this UI thread.
+    /// The caller resizes the child when the parent changes size.
+    #[cfg(target_os = "windows")]
+    Embedded {
+        /// HWND of the container.
+        parent: std::num::NonZeroIsize,
+    },
+
     /// A floating window that appears on top of its parent window
     Floating,
 

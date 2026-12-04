@@ -916,6 +916,15 @@ pub(crate) fn start_download(release: Release, cx: &mut App) {
     .detach();
 }
 
+/// Launch a copy of Arke that waits for this process to exit and restores the session.
+pub(crate) fn spawn_after_exit(exe: &Path) -> std::io::Result<()> {
+    std::process::Command::new(exe)
+        .arg(AFTER_UPDATE_ARG)
+        .arg(std::process::id().to_string())
+        .spawn()?;
+    Ok(())
+}
+
 /// Restart into the new version: launch the new exe (it waits for this process to exit), then quit.
 /// An installer is handled by [`run_setup`], a background download by `update_quiet.rs`.
 pub(crate) fn restart(exe: &Path, cx: &mut App) {
@@ -927,12 +936,8 @@ pub(crate) fn restart(exe: &Path, cx: &mut App) {
         run_setup(exe, cx);
         return;
     }
-    let spawned = std::process::Command::new(exe)
-        .arg(AFTER_UPDATE_ARG)
-        .arg(std::process::id().to_string())
-        .spawn();
-    match spawned {
-        Ok(_) => crate::update_quiet::quit(crate::update_quiet::QuitReason::Update, cx),
+    match spawn_after_exit(exe) {
+        Ok(()) => crate::update_quiet::quit(crate::update_quiet::QuitReason::Update, cx),
         // The exe was already swapped: put the old one back, or Arke's next start (or the next
         // folder opened) would run what can't start.
         Err(e) => {

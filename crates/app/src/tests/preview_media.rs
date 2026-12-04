@@ -43,6 +43,56 @@ fn settle(
     }
 }
 
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn embedded_preview_scrolls_text_and_resets_when_switching_files(cx: &mut TestAppContext) {
+    use crate::explorer::EmbeddedPreview;
+    use gpui::{ScrollDelta, ScrollEvent};
+
+    let fs = Arc::new(FakeFs::new());
+    let text = b"Preview line that can scroll\n".repeat(200);
+    fs.insert_dir(
+        r"C:\docs",
+        vec![
+            file("first.txt", text.len() as u64),
+            file("second.txt", text.len() as u64),
+        ],
+    );
+    fs.set_content(r"C:\docs\first.txt", text.clone());
+    fs.set_content(r"C:\docs\second.txt", text);
+    let services = super::properties_window::services(&fs, &Arc::new(FakeShell::default()));
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        SettingsStore::init(None, cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| EmbeddedPreview::new(services, cx));
+    cx.simulate_resize(gpui::size(px(360.), px(180.)));
+    let select = |cx: &mut VisualTestContext, id, path: &str| {
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.select(id, Some(PathBuf::from(path)), window, cx);
+            });
+        });
+    };
+    select(cx, 1, r"C:\docs\first.txt");
+    settle(cx, "first file never rendered", |cx| {
+        cx.debug_bounds("preview-line-0").is_some()
+    });
+    let position = cx.debug_bounds("preview-text").unwrap().center();
+    cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-1300.))),
+        ..ScrollEvent::default()
+    });
+    settle(cx, "the embedded preview did not scroll", |cx| {
+        cx.debug_bounds("preview-line-0").is_none() && cx.debug_bounds("preview-text").is_some()
+    });
+    select(cx, 2, r"C:\docs\second.txt");
+    settle(cx, "second file did not render from the top", |cx| {
+        cx.debug_bounds("preview-line-0").is_some()
+    });
+}
+
 /// Grid view: a PDF's first page is its thumbnail, rendered off the UI thread by the same
 /// renderer as the preview. Online-only, empty and non-PDF files are never rendered (a render
 /// would download the cloud file).

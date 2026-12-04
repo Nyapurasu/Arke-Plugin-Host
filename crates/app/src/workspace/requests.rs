@@ -174,14 +174,20 @@ impl Workspace {
 
     /// Keeps the integration API's picture of this window fresh (`api.rs`). Runs every frame; only
     /// what each pane shows is compared, and selections are listed again only when it changed.
-    pub(super) fn publish_api_state(&self, window: &Window, cx: &App) {
+    pub(super) fn publish_api_state(&self, window: &Window, cx: &mut App) {
         let hwnd = Explorer::owner_from(window).map_or(0, WindowRef::raw);
-        crate::api::publish(
+        let changed = crate::api::publish(
             window.window_handle().window_id().as_u64(),
             hwnd,
             self.active,
             &self.api_tabs(cx),
         );
+        #[cfg(feature = "plugins")]
+        if changed {
+            crate::plugins::workspace_state::changed(cx);
+        }
+        #[cfg(not(feature = "plugins"))]
+        let _ = changed;
     }
 
     /// Tests: the integration API's picture of this window.

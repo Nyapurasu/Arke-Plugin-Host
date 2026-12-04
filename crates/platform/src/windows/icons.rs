@@ -62,6 +62,60 @@ pub fn is_fixed_disk(path: &Path) -> bool {
     drive_type_of(path) == Some(DRIVE_FIXED)
 }
 
+/// The user's registered open handler. Packaged apps can have an ID without an exe.
+pub fn handler_icon(extension: &str, size: u32) -> Option<Thumbnail> {
+    use windows::Win32::UI::Shell::{
+        ASSOCF_NONE, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
+    };
+    use windows::core::{HSTRING, PWSTR};
+    let _com = Com::init().ok()?;
+    let ext = HSTRING::from(format!(".{extension}"));
+    for field in [ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE] {
+        let mut count = 0;
+        // SAFETY: the input string is live, the null output requests only the size in count.
+        unsafe {
+            let _ = AssocQueryStringW(
+                ASSOCF_NONE,
+                field,
+                &ext,
+                windows::core::w!("open"),
+                None,
+                &raw mut count,
+            );
+        }
+        if !(2..=32768).contains(&count) {
+            continue;
+        }
+        let mut buf = vec![0_u16; count as usize];
+        // SAFETY: buf has count writable UTF-16 units and lives through the call.
+        if unsafe {
+            AssocQueryStringW(
+                ASSOCF_NONE,
+                field,
+                &ext,
+                windows::core::w!("open"),
+                Some(PWSTR(buf.as_mut_ptr())),
+                &raw mut count,
+            )
+        }
+        .is_ok()
+        {
+            let value = String::from_utf16_lossy(
+                &buf[..buf.iter().position(|u| *u == 0).unwrap_or(buf.len())],
+            );
+            let target = if field == ASSOCSTR_APPID {
+                format!(r"shell:AppsFolder\{value}")
+            } else {
+                value
+            };
+            if let Some(icon) = file_icon(Path::new(&target), size) {
+                return Some(icon);
+            }
+        }
+    }
+    None
+}
+
 /// System icon for a file as straight-alpha RGBA. `None` means use the theme icon.
 pub fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
     let _com = Com::init().ok()?;

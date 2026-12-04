@@ -2,10 +2,12 @@
 //! for what they can take and the copy engine for the rest, recycling and permanent deletes,
 //! and operations run as administrator; and how their parts' results and undo steps merge.
 
+use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use windows::Win32::Foundation::ERROR_CANCELLED;
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 use super::engine::{Elevated, EngineUndo, perform_recorded};
 use super::{Com, HIDE_PROGRESS, run_on_sta};
@@ -44,6 +46,11 @@ pub fn perform_tracked(
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
+    if progress.item_results.get().is_some()
+        && matches!(op, FileOp::Rename { .. } | FileOp::RenameMany { .. })
+    {
+        return perform_file_batch(op, None, owner, progress);
+    }
     if matches!(op, FileOp::Copy { .. } | FileOp::Move { .. }) {
         return perform_settled(&SettledOp::unchecked(op.clone()), owner, progress);
     }
@@ -137,6 +144,11 @@ pub fn perform_settled(
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
+    if progress.item_results.get().is_some()
+        && matches!(&op.op, FileOp::Copy { .. } | FileOp::Move { .. })
+    {
+        return perform_file_batch(&op.op, Some(op), owner, progress);
+    }
     match &op.op {
         // With fast copy off too when items come from WSL, which the engine can't copy (#594).
         FileOp::Copy { sources, dest } if fast_copy::takes(sources, fast_copy::enabled()) => {
@@ -149,6 +161,95 @@ pub fn perform_settled(
         FileOp::Move { .. } => move_tracked(op, owner, progress),
         other => perform_tracked(other, owner, progress),
     }
+}
+
+fn perform_file_batch(
+    op: &FileOp,
+    settled: Option<&SettledOp>,
+    owner: Option<WindowRef>,
+    progress: &Arc<crate::types::OpProgress>,
+) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
+    use crate::types::{FileItemOutcome, FileItemResult};
+    let mut failed = Vec::new();
+    let mut keep = |path: &Path| {
+        let result = std::fs::symlink_metadata(path).and_then(|metadata| {
+            if metadata.is_file()
+                && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0
+            {
+                Ok(())
+            } else {
+                Err(std::io::Error::from(std::io::ErrorKind::InvalidInput))
+            }
+        });
+        if let Err(error) = result {
+            failed.push(ItemFailure::io(path.to_path_buf(), &error));
+            if let Some(items) = progress.item_results.get() {
+                items.lock().push(FileItemResult {
+                    source: path.to_path_buf(),
+                    outcome: FileItemOutcome::Failed,
+                });
+            }
+            false
+        } else {
+            true
+        }
+    };
+    let (result, undo) = if let Some(settled) = settled
+        && let FileOp::Copy { sources, .. } | FileOp::Move { sources, .. } = op
+    {
+        // A source may have become a directory between selection and conflict resolution.
+        // A plugin can only act on the original files, even if Arke expanded that directory.
+        let checked: std::collections::HashSet<&Path> = sources
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|path| keep(path))
+            .collect();
+        let items = settled
+            .items
+            .iter()
+            .filter(|placed| checked.contains(placed.source.as_path()))
+            .cloned()
+            .collect();
+        engine_settled(&settled.with_items(items), owner, progress, false)
+    } else {
+        let checked = match op {
+            FileOp::RenameMany { items } => {
+                let items = items
+                    .iter()
+                    .filter(|(path, _)| keep(path))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if items.is_empty() {
+                    return (Err(PlatformError::Items { failed }), None);
+                }
+                FileOp::RenameMany { items }
+            }
+            FileOp::Rename { path, .. } if !keep(path) => {
+                return (Err(PlatformError::Items { failed }), None);
+            }
+            _ => op.clone(),
+        };
+        HIDE_PROGRESS.set(true);
+        let done = perform_recorded(
+            &checked,
+            owner,
+            false,
+            Some(Arc::clone(progress)),
+            None,
+            false,
+        );
+        HIDE_PROGRESS.set(false);
+        done
+    };
+    let result = match result {
+        Ok(OpOutcome::Done) if !failed.is_empty() => Err(PlatformError::Items { failed }),
+        Err(PlatformError::Items { failed: more }) if !failed.is_empty() => {
+            failed.extend(more);
+            Err(PlatformError::Items { failed })
+        }
+        other => other,
+    };
+    (result, undo.recorded())
 }
 
 /// What undoes an operation that Arke did in part itself (`fast`) and in part through the

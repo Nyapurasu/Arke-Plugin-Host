@@ -842,12 +842,15 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            // A paste is a step of its own: it doesn't join the word typed before it, and what is
-            // typed after it doesn't join the paste.
-            self.step = None;
-            self.replace_text_in_range(None, &text.replace(['\r', '\n'], " "), window, cx);
-            self.step = None;
+            self.insert_text(&text, window, cx);
         }
+    }
+
+    /// Insert at the caret or replace the selection, creating one undo step and emitting a change.
+    pub fn insert_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.step = None;
+        self.replace_text_in_range(None, &text.replace(['\r', '\n'], " "), window, cx);
+        self.step = None;
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {

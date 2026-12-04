@@ -34,6 +34,10 @@ impl Owner {
 /// was opened from, are this module's.
 #[derive(Default)]
 pub(super) struct Pages {
+    #[cfg(feature = "plugins")]
+    pub(super) plugin_tabs: Vec<super::plugin_views::PluginTab>,
+    #[cfg(feature = "plugins")]
+    pub(super) plugin_sidebar: Vec<std::rc::Rc<crate::plugins::views::Panel>>,
     /// Open Settings page (holds focus).
     pub(super) settings: Option<super::settings_panel::SettingsPage>,
     /// Open Recycle Bin page.
@@ -102,6 +106,8 @@ impl Pages {
 
     /// Closes every page the list view `view` owns.
     fn close_owned_by(&mut self, view: EntityId) {
+        #[cfg(feature = "plugins")]
+        self.plugin_tabs.retain(|tab| tab.owner.view != view);
         if self.settings.as_ref().is_some_and(|p| p.owner.view == view) {
             self.settings = None;
         }
@@ -302,6 +308,18 @@ impl Workspace {
 
     /// Removes the page the active tab shows and returns its owner (`None` when a folder shows).
     fn take_shown_page(&mut self) -> Option<Owner> {
+        #[cfg(feature = "plugins")]
+        {
+            let view = self.active_view().entity_id();
+            if let Some(index) = self
+                .pages
+                .plugin_tabs
+                .iter()
+                .position(|tab| tab.owner.view == view)
+            {
+                return Some(self.pages.plugin_tabs.remove(index).owner);
+            }
+        }
         if self.home_open() {
             self.take_home_here().map(|p| p.owner)
         } else if self.settings_open() {
@@ -317,6 +335,10 @@ impl Workspace {
 
     /// Whether a page covers the active tab.
     pub(super) fn page_shown(&self) -> bool {
+        #[cfg(feature = "plugins")]
+        if self.plugin_tab(self.active_view().entity_id()).is_some() {
+            return true;
+        }
         self.home_open() || self.settings_open() || self.recycle_open() || self.whats_new_open()
     }
 
@@ -350,6 +372,10 @@ impl Workspace {
 
     /// Focus handle of the page the active tab shows, if one covers its list.
     pub(super) fn page_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        #[cfg(feature = "plugins")]
+        if let Some(tab) = self.plugin_tab(self.active_view().entity_id()) {
+            return Some(tab.focus.clone());
+        }
         if self.settings_open() {
             return self.pages.settings.as_ref().map(|p| p.focus.clone());
         }
@@ -367,12 +393,20 @@ impl Workspace {
 
     /// Page shown in this list view, used for the tab title.
     pub(super) fn page_title(&self, view: EntityId) -> Option<(String, Icon)> {
+        #[cfg(feature = "plugins")]
+        if let Some(tab) = self.plugin_tab(view) {
+            return Some((tab.panel.title.to_string(), Icon::Info));
+        }
         self.pages.title_of(view)
     }
 
     /// The icon of the page shown in this list view: [`Self::page_title`] without translating
     /// its name, for what asks on every frame only which page it is, or whether there is one.
     pub(super) fn page_icon(&self, view: EntityId) -> Option<Icon> {
+        #[cfg(feature = "plugins")]
+        if self.plugin_tab(view).is_some() {
+            return Some(Icon::Info);
+        }
         self.pages.kind_of(view).map(PageKind::icon)
     }
 
@@ -473,12 +507,7 @@ impl Workspace {
         let view = self.active_view();
         let page = self
             .page_title(view.entity_id())
-            .filter(|_| {
-                self.home_open()
-                    || self.settings_open()
-                    || self.recycle_open()
-                    || self.whats_new_open()
-            })
+            .filter(|_| self.page_shown())
             .map(|(title, _)| title);
         if let Some(page) = page {
             return format!("{page} - Arke");

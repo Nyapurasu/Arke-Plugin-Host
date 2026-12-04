@@ -193,7 +193,7 @@ pub(crate) fn restart_waiting(cx: &App) -> bool {
     cx.try_global::<Quiet>().is_some_and(|q| q.restart_waiting)
 }
 
-fn ops_running(cx: &App) -> bool {
+pub(crate) fn ops_running(cx: &App) -> bool {
     crate::op_center::OpCenter::jobs(cx)
         .iter()
         .any(crate::op_center::Job::running)

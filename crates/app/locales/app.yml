@@ -1,5 +1,841 @@
 _version: 2
 
+plugins.integer_placeholder:
+  de: "Ganze Zahl eingeben"
+  es: "Introduce un entero"
+  pt-BR: "Digite um inteiro"
+  ja: "整数を入力"
+  en: "Enter an integer"
+  zh-CN: "输入整数"
+  zh-TW: "輸入整數"
+plugins.integer_invalid:
+  de: "Nur ganze Zahlen"
+  es: "Solo números enteros"
+  pt-BR: "Apenas inteiros"
+  ja: "整数のみ"
+  en: "Integers only"
+  zh-CN: "请输入整数"
+  zh-TW: "請輸入整數"
+plugins.integer_range:
+  de: "Außerhalb des Bereichs"
+  es: "Fuera de rango"
+  pt-BR: "Fora do intervalo"
+  ja: "範囲外"
+  en: "Out of range"
+  zh-CN: "超出范围"
+  zh-TW: "超出範圍"
+
+plugins.form_invalid:
+  de: "Eingaben prüfen"
+  es: "Revisa los campos"
+  pt-BR: "Verifique os campos"
+  ja: "入力内容を確認してください"
+  en: "Check the entered values"
+  zh-CN: "请检查输入内容"
+  zh-TW: "請檢查輸入內容"
+plugins.form_preview_pending:
+  de: "Vorschau wird erstellt"
+  es: "Preparando la vista previa"
+  pt-BR: "Preparando a prévia"
+  ja: "プレビューを準備中"
+  en: "Preparing preview"
+  zh-CN: "正在生成预览"
+  zh-TW: "正在產生預覽"
+plugins.form_selection_changed:
+  de: "Die Auswahl hat sich geändert. Öffne den Befehl erneut"
+  es: "La selección cambió. Vuelve a abrir el comando"
+  pt-BR: "A seleção mudou. Abra o comando novamente"
+  ja: "選択が変わりました。コマンドを開き直してください"
+  en: "Selection changed. Reopen the command"
+  zh-CN: "文件选区已变化，请重新打开批量重命名"
+  zh-TW: "檔案選取範圍已變更，請重新開啟批次重新命名"
+plugins.form_retry:
+  de: "Der Vorgang ist fehlgeschlagen. Versuche es erneut"
+  es: "La operación falló. Vuelve a intentarlo"
+  pt-BR: "A operação falhou. Tente novamente"
+  ja: "操作に失敗しました。再試行してください"
+  en: "The operation failed. Try again"
+  zh-CN: "操作未完成，请重试"
+  zh-TW: "操作未完成，請重試"
+plugins.form_invalid_name:
+  de: "Ungültiger Dateiname"
+  es: "Nombre de archivo no válido"
+  pt-BR: "Nome de arquivo inválido"
+  ja: "無効なファイル名"
+  en: "Invalid filename"
+  zh-CN: "文件名无效"
+  zh-TW: "檔案名稱無效"
+plugins.form_name_conflict:
+  de: "Namenskonflikt"
+  es: "Conflicto de nombres"
+  pt-BR: "Conflito de nomes"
+  ja: "ファイル名が競合しています"
+  en: "Name conflict"
+  zh-CN: "名称冲突"
+  zh-TW: "名稱衝突"
+plugins.form_name_unchanged:
+  de: "Unverändert"
+  es: "Sin cambios"
+  pt-BR: "Sem alterações"
+  ja: "変更なし"
+  en: "Unchanged"
+  zh-CN: "名称未变化"
+  zh-TW: "名稱未變更"
+
+plugins.save:
+  de: "Speichern"
+  es: "Guardar"
+  pt-BR: "Salvar"
+  ja: "保存"
+  en: "Save"
+  zh-CN: "保存"
+  zh-TW: "儲存"
+plugins.add_file:
+  de: "Datei hinzufügen"
+  es: "Añadir archivo"
+  pt-BR: "Adicionar arquivo"
+  ja: "ファイルを追加"
+  en: "Add file"
+  zh-CN: "添加文件"
+  zh-TW: "新增檔案"
+plugins.add_folder:
+  de: "Ordner hinzufügen"
+  es: "Añadir carpeta"
+  pt-BR: "Adicionar pasta"
+  ja: "フォルダーを追加"
+  en: "Add folder"
+  zh-CN: "添加文件夹"
+  zh-TW: "新增資料夾"
+plugins.remove_path:
+  de: "Entfernen"
+  es: "Quitar"
+  pt-BR: "Remover"
+  ja: "削除"
+  en: "Remove"
+  zh-CN: "移除"
+  zh-TW: "移除"
+
+plugins.title:
+  de: "Plugins"
+  es: "Complementos"
+  pt-BR: "Plugins"
+  ja: "プラグイン"
+  en: "Plugins"
+  zh-CN: "插件"
+  zh-TW: "外掛"
+plugins.enable:
+  de: "Plugins laden"
+  es: "Cargar complementos"
+  pt-BR: "Carregar plugins"
+  ja: "プラグインを読み込む"
+  en: "Load plugins"
+  zh-CN: "加载插件"
+  zh-TW: "載入外掛"
+plugins.enable_desc:
+  de: "Arke lädt nur aktivierte Plugins und übernimmt Änderungen beim Neustart"
+  es: "Arke solo carga los complementos habilitados y aplica los cambios al reiniciarse"
+  pt-BR: "O Arke carrega apenas os plugins ativados e aplica as alterações ao reiniciar"
+  ja: "Arke は有効にしたプラグインのみを読み込み、変更は再起動後に反映します"
+  en: "Arke loads only approved plugin packages, with new approvals taking effect after restart"
+  zh-CN: "Arke 只会加载你批准的插件包，新批准的插件会在重启后加载"
+  zh-TW: "Arke 只會載入你核准的外掛套件，新核准的外掛會在重新啟動後載入"
+plugins.enable_title:
+  en: "Enable %{name}?"
+  zh-CN: "启用 %{name}？"
+  zh-TW: "啟用 %{name}？"
+  de: "%{name} aktivieren?"
+  es: "¿Habilitar %{name}?"
+  pt-BR: "Ativar %{name}?"
+  ja: "%{name} を有効にしますか？"
+plugins.installed_title:
+  en: Installed %{name}
+  zh-CN: 已安装「%{name}」
+  zh-TW: 已安裝「%{name}」
+  de: "%{name} installiert"
+  es: "%{name} instalado"
+  pt-BR: "%{name} instalado"
+  ja: "%{name} をインストールしました"
+plugins.installed_activate:
+  en: Review the permissions and enable the plugin to restart Arke and load it
+  zh-CN: 确认权限并启用后，可重启 Arke 加载此插件
+  zh-TW: 確認權限並啟用後，可重新啟動 Arke 載入此外掛
+  de: Prüfe die Berechtigungen und aktiviere das Plugin, um es nach einem Neustart zu laden
+  es: Revisa los permisos y activa el complemento para cargarlo al reiniciar Arke
+  pt-BR: Revise as permissões e ative o plugin para carregá-lo ao reiniciar o Arke
+  ja: 権限を確認してプラグインを有効にすると、Arke の再起動後に読み込まれます
+plugins.installed_disabled:
+  en: Turn on plugin support in Settings to load enabled plugins the next time Arke starts
+  zh-CN: 在设置中打开插件总开关后，Arke 会在下次启动时加载已启用的插件
+  zh-TW: 在設定中開啟外掛總開關後，Arke 會在下次啟動時載入已啟用的外掛
+  de: Aktiviere die Plugin-Unterstützung in den Einstellungen, damit Arke aktive Plugins beim nächsten Start lädt
+  es: Activa los complementos en los ajustes para cargar los que estén habilitados al iniciar Arke
+  pt-BR: Ative o suporte a plugins nos ajustes para carregar os plugins ativos na próxima inicialização do Arke
+  ja: 設定でプラグイン機能をオンにすると、次回起動時に有効なプラグインが読み込まれます
+plugins.restart_title:
+  en: Restart Arke to load plugins?
+  zh-CN: 要重启 Arke 加载插件吗？
+  zh-TW: 要重新啟動 Arke 以載入外掛嗎？
+  de: Arke neu starten, um Plugins zu laden?
+  es: ¿Reiniciar Arke para cargar los complementos?
+  pt-BR: Reiniciar o Arke para carregar os plugins?
+  ja: Arke を再起動してプラグインを読み込みますか？
+plugins.restart_desc:
+  en: Enabled plugins will load after Arke restarts
+  zh-CN: Arke 重启后会加载已启用的插件
+  zh-TW: Arke 重新啟動後會載入已啟用的外掛
+  de: Aktivierte Plugins werden nach dem Neustart geladen
+  es: Los complementos habilitados se cargarán al reiniciar Arke
+  pt-BR: Os plugins ativados serão carregados após reiniciar o Arke
+  ja: Arke の再起動後に有効なプラグインが読み込まれます
+plugins.restart_later:
+  en: Later
+  zh-CN: 稍后
+  zh-TW: 稍後
+  de: Später
+  es: Más tarde
+  pt-BR: Mais tarde
+  ja: 後で
+plugins.restart_busy:
+  en: Restart Arke after the current file operations finish
+  zh-CN: 请在当前文件操作完成后重启 Arke
+  zh-TW: 請在目前的檔案作業完成後重新啟動 Arke
+  de: Starte Arke nach Abschluss der laufenden Dateivorgänge neu
+  es: Reinicia Arke cuando terminen las operaciones de archivos en curso
+  pt-BR: Reinicie o Arke após concluir as operações de arquivo em andamento
+  ja: ファイル操作が完了してから Arke を再起動してください
+plugins.restart_failed:
+  en: "Couldn't restart Arke: %{error}"
+  zh-CN: 无法重启 Arke：%{error}
+  zh-TW: 無法重新啟動 Arke：%{error}
+  de: "Arke konnte nicht neu gestartet werden: %{error}"
+  es: "No se pudo reiniciar Arke: %{error}"
+  pt-BR: "Não foi possível reiniciar o Arke: %{error}"
+  ja: "Arke を再起動できませんでした: %{error}"
+plugins.permission_global_shortcut:
+  en: Register the configured global shortcut
+  zh-CN: 注册配置的全局快捷键
+  zh-TW: 註冊設定的全域快速鍵
+  de: "Konfiguriertes globales Tastenkürzel registrieren"
+  es: "Registrar el atajo global configurado"
+  pt-BR: "Registrar o atalho global configurado"
+  ja: "設定されたグローバルショートカットを登録"
+plugins.permission_search_popup:
+  en: Show a search popup and receive its input
+  zh-CN: 打开搜索弹窗并接收其中的输入
+  zh-TW: 開啟搜尋彈窗並接收其中的輸入
+  de: "Suchfenster öffnen und dessen Eingaben empfangen"
+  es: "Abrir una ventana de búsqueda y recibir lo que se escribe en ella"
+  pt-BR: "Abrir uma janela de busca e receber o texto digitado nela"
+  ja: "検索ポップアップを開いて入力を受け取る"
+plugins.permission_application_catalog:
+  en: Read the list of installed apps
+  zh-CN: 读取已安装应用列表
+  zh-TW: 讀取已安裝應用程式清單
+  de: "Liste der installierten Anwendungen lesen"
+  es: "Leer la lista de aplicaciones instaladas"
+  pt-BR: "Ler a lista de aplicativos instalados"
+  ja: "インストール済みアプリの一覧を読み取る"
+plugins.permission_open_target:
+  en: Open files or apps selected in the plugin popup
+  zh-CN: 打开用户在插件弹窗中选中的文件或应用
+  zh-TW: 開啟使用者在外掛彈窗中選取的檔案或應用程式
+  de: "Im Plugin-Fenster ausgewählte Dateien oder Anwendungen öffnen"
+  es: "Abrir los archivos o aplicaciones seleccionados en la ventana del complemento"
+  pt-BR: "Abrir arquivos ou aplicativos selecionados na janela do plugin"
+  ja: "プラグインのポップアップで選択したファイルやアプリを開く"
+plugins.permission_desktop_actions:
+  en: Offer Windows tools and system actions in a popup
+  zh-CN: 在弹窗里提供 Windows 工具和系统操作
+  zh-TW: 在彈窗中提供 Windows 工具和系統操作
+  de: "Windows-Werkzeuge und Systemaktionen im Suchfenster anbieten"
+  es: "Ofrecer herramientas de Windows y acciones del sistema en una ventana emergente"
+  pt-BR: "Oferecer ferramentas do Windows e ações do sistema em uma janela pop-up"
+  ja: "ポップアップに Windows ツールとシステム操作を表示"
+plugins.display_current:
+  en: "Current display (pointer or active window)"
+  zh-CN: "当前显示器（鼠标或活动窗口所在）"
+  zh-TW: "目前顯示器（滑鼠或作用中視窗所在）"
+  de: "Aktueller Bildschirm"
+  es: "Pantalla actual"
+  pt-BR: "Tela atual"
+  ja: "現在の画面（ポインターまたはアクティブウィンドウ）"
+plugins.display_primary:
+  en: "Primary display"
+  zh-CN: "主显示器"
+  zh-TW: "主顯示器"
+  de: "Hauptbildschirm"
+  es: "Pantalla principal"
+  pt-BR: "Tela principal"
+  ja: "メイン画面"
+plugins.display_number:
+  en: "Display"
+  zh-CN: "显示器"
+  zh-TW: "顯示器"
+  de: "Bildschirm"
+  es: "Pantalla"
+  pt-BR: "Tela"
+  ja: "ディスプレイ"
+plugins.display_offline:
+  en: "Selected display (offline)"
+  zh-CN: "指定的显示器（已断开）"
+  zh-TW: "指定的顯示器（已中斷）"
+  de: "Gewählter Bildschirm (getrennt)"
+  es: "Pantalla seleccionada (desconectada)"
+  pt-BR: "Tela selecionada (desconectada)"
+  ja: "選択した画面（未接続）"
+plugins.disable_shortcut:
+  en: "Disable shortcut"
+  zh-CN: "禁用快捷键"
+  zh-TW: "停用快速鍵"
+  de: "Tastenkürzel deaktivieren"
+  es: "Desactivar atajo"
+  pt-BR: "Desativar atalho"
+  ja: "ショートカットを無効にする"
+plugins.enable_permissions:
+  en: "This plugin requests the following access in Arke."
+  zh-CN: "此插件请求在 Arke 中使用以下权限。"
+  zh-TW: "此外掛要求在 Arke 中使用下列權限。"
+  de: "Dieses Plugin fordert die folgenden Zugriffsrechte in Arke an."
+  es: "Este complemento solicita los siguientes permisos en Arke."
+  pt-BR: "Este plugin solicita as seguintes permissões no Arke."
+  ja: "このプラグインは Arke で次の権限を要求しています。"
+plugins.enable_no_permissions:
+  en: "This plugin requests no additional Arke permissions."
+  zh-CN: "此插件未声明额外的 Arke 权限。"
+  zh-TW: "此外掛未宣告額外的 Arke 權限。"
+  de: "Dieses Plugin fordert keine zusätzlichen Arke-Zugriffsrechte an."
+  es: "Este complemento no solicita permisos adicionales de Arke."
+  pt-BR: "Este plugin não solicita permissões adicionais do Arke."
+  ja: "このプラグインは Arke の追加権限を要求していません。"
+plugins.enable_native_risk:
+  en: "This plugin runs in a Windows sandbox. It can use the Arke permissions below after you enable it."
+  zh-CN: "此插件在 Windows 沙箱中运行。启用后，它可以使用下列 Arke 权限。"
+  zh-TW: "此外掛在 Windows 沙箱中執行。啟用後，它可使用下列 Arke 權限。"
+  de: "Dieses Plugin läuft in einer Windows-Sandbox. Nach der Aktivierung kann es die unten aufgeführten Arke-Rechte nutzen."
+  es: "Este complemento se ejecuta en un entorno aislado de Windows. Al habilitarlo podrá usar los permisos de Arke indicados abajo."
+  pt-BR: "Este plugin roda em uma área restrita do Windows. Ao ativá-lo, ele pode usar as permissões do Arke listadas abaixo."
+  ja: "このプラグインは Windows サンドボックスで動作します。有効にすると、以下の Arke 権限を利用できます。"
+plugins.review_permissions:
+  en: "Review permissions"
+  zh-CN: "查看并确认权限"
+  zh-TW: "檢視並確認權限"
+  de: "Zugriffsrechte prüfen"
+  es: "Revisar permisos"
+  pt-BR: "Revisar permissões"
+  ja: "権限を確認"
+plugins.package_changed:
+  de: "Dieses Paket zur Verwendung freigeben"
+  es: "Aprueba este paquete para usarlo"
+  pt-BR: "Aprove este pacote para usá-lo"
+  ja: "使用するにはこのパッケージを承認してください"
+  en: "Approve this package to use it"
+  zh-CN: "请批准当前版本的插件包"
+  zh-TW: "請核准目前版本的外掛套件"
+plugins.runtime_native:
+  en: "Native executable · Windows sandbox"
+  zh-CN: "原生程序 · Windows 沙箱"
+  zh-TW: "原生程式 · Windows 沙箱"
+  de: "Native Anwendung · Windows-Sandbox"
+  es: "Ejecutable nativo · Entorno aislado de Windows"
+  pt-BR: "Executável nativo · Área restrita do Windows"
+  ja: "ネイティブ実行ファイル · Windows サンドボックス"
+plugins.runtime_wasm:
+  de: "Isoliertes WebAssembly"
+  es: "WebAssembly aislado"
+  pt-BR: "WebAssembly isolado"
+  ja: "分離された WebAssembly"
+  en: "Isolated WebAssembly"
+  zh-CN: "隔离的 WebAssembly"
+  zh-TW: "隔離的 WebAssembly"
+plugins.permission_selection:
+  de: "Beim Ausführen eines Menübefehls die Pfade ausgewählter Dateien erhalten"
+  es: "Recibir las rutas de los archivos seleccionados al ejecutar un comando del menú"
+  pt-BR: "Receber os caminhos dos arquivos selecionados ao executar um comando do menu"
+  ja: "メニューコマンドを実行したときに選択ファイルのパスを受け取る"
+  en: "Receive selected file paths on menu invocation"
+  zh-CN: "执行菜单命令时接收选中文件的路径"
+  zh-TW: "執行選單命令時接收所選檔案的路徑"
+plugins.permission_search:
+  de: "Indizierte Dateipfade und Metadaten lesen"
+  es: "Leer rutas y metadatos de archivos indexados"
+  pt-BR: "Ler os caminhos e metadados dos arquivos indexados"
+  ja: "インデックス内のファイルパスとメタデータを読み取る"
+  en: "Read indexed file paths and metadata"
+  zh-CN: "读取索引中的文件路径和元数据"
+  zh-TW: "讀取索引中的檔案路徑和中繼資料"
+plugins.permission_index:
+  de: "Den Index für die globale Suche aktivieren"
+  es: "Activar el índice de búsqueda global"
+  pt-BR: "Ativar o índice de pesquisa global"
+  ja: "グローバル検索のインデックスを有効にする"
+  en: "Enable the global search index"
+  zh-CN: "启用全局搜索索引"
+  zh-TW: "啟用全域搜尋索引"
+plugins.permission_open_settings:
+  de: "Arkes Sucheinstellungen öffnen"
+  es: "Abrir los ajustes de búsqueda de Arke"
+  pt-BR: "Abrir as configurações de pesquisa do Arke"
+  ja: "Arke の検索設定を開く"
+  en: "Open Arke's search settings"
+  zh-CN: "打开 Arke 的搜索设置"
+  zh-TW: "開啟 Arke 的搜尋設定"
+plugins.permission_media:
+  de: "Dateisymbole und Miniaturansichten lesen"
+  es: "Leer iconos y miniaturas de archivos"
+  pt-BR: "Ler ícones e miniaturas de arquivos"
+  ja: "ファイルのアイコンとサムネイルを読み取る"
+  en: "Read file icons and thumbnails"
+  zh-CN: "读取文件图标和缩略图"
+  zh-TW: "讀取檔案圖示和縮圖"
+plugins.permission_preview:
+  de: "Dateivorschauen in Plugin-Fenstern erstellen"
+  es: "Crear vistas previas de archivos en las ventanas del complemento"
+  pt-BR: "Criar prévias de arquivos nas janelas do plugin"
+  ja: "プラグインのウィンドウにファイルのプレビューを作成する"
+  en: "Create file previews in plugin windows"
+  zh-CN: "在插件窗口中创建文件预览"
+  zh-TW: "在外掛視窗中建立檔案預覽"
+plugins.tray:
+  de: "Plugin-Befehle im Infobereich anzeigen"
+  es: "Mostrar comandos de complementos en el área de notificación"
+  pt-BR: "Mostrar comandos de plugins na área de notificação"
+  ja: "通知領域にプラグインのコマンドを表示する"
+  en: "Show plugin commands in the tray"
+  zh-CN: "在托盘显示插件命令"
+  zh-TW: "在系統匣顯示外掛命令"
+plugins.permission_confirmation:
+  en: Show Arke confirmation dialogs
+  zh-CN: 显示 Arke 确认框
+  zh-TW: 顯示 Arke 確認對話框
+  de: Bestätigungsdialoge von Arke anzeigen
+  es: Mostrar diálogos de confirmación de Arke
+  pt-BR: Mostrar caixas de confirmação do Arke
+  ja: Arke の確認ダイアログを表示する
+plugins.panel_from:
+  en: "Plugin %{id}"
+  zh-CN: "插件 %{id}"
+  zh-TW: "外掛 %{id}"
+  de: "Plugin %{id}"
+  es: "Complemento %{id}"
+  pt-BR: "Plugin %{id}"
+  ja: "プラグイン %{id}"
+plugins.permission_views:
+  en: Show plugin panels and tabs in Arke
+  zh-CN: 在 Arke 中显示插件面板和标签页
+  zh-TW: 在 Arke 中顯示外掛面板和分頁
+  de: Plugin-Bereiche und -Registerkarten in Arke anzeigen
+  es: Mostrar paneles y pestañas de complementos en Arke
+  pt-BR: Mostrar painéis e abas de plugins no Arke
+  ja: Arke にプラグインのパネルとタブを表示する
+plugins.permission_index_picker:
+  en: Open an Arke window to search and choose indexed files and folders
+  zh-CN: 打开 Arke 搜索窗口以查找和选取已索引的文件和文件夹
+  zh-TW: 開啟 Arke 搜尋視窗以尋找和選取已建立索引的檔案與資料夾
+  de: Ein Arke-Fenster zum Suchen und Auswählen indizierter Dateien und Ordner öffnen
+  es: Abrir una ventana de Arke para buscar y elegir archivos y carpetas indexados
+  pt-BR: Abrir uma janela do Arke para pesquisar e escolher arquivos e pastas indexados
+  ja: Arke のウィンドウでインデックス済みのファイルとフォルダーを検索して選択する
+plugins.index_picker_prompt:
+  en: Search indexed files and folders
+  zh-CN: 搜索已索引的文件和文件夹
+  zh-TW: 搜尋已建立索引的檔案與資料夾
+  de: Indizierte Dateien und Ordner suchen
+  es: Buscar archivos y carpetas indexados
+  pt-BR: Pesquisar arquivos e pastas indexados
+  ja: インデックス済みのファイルとフォルダーを検索
+plugins.index_picker_disabled:
+  en: File indexing is off
+  zh-CN: 文件索引已关闭
+  zh-TW: 檔案索引已關閉
+  de: Die Dateiindizierung ist deaktiviert
+  es: La indexación de archivos está desactivada
+  pt-BR: A indexação de arquivos está desativada
+  ja: ファイルのインデックス作成はオフです
+confirm.ext_batch:
+  en: Some file extensions will change. The affected files may no longer open as expected.
+  zh-CN: 部分文件的扩展名将会更改。这些文件可能无法正常打开。
+  zh-TW: 部分檔案的副檔名將會變更。這些檔案可能無法正常開啟。
+  de: Einige Dateierweiterungen werden geändert. Die betroffenen Dateien lassen sich danach möglicherweise nicht wie erwartet öffnen.
+  es: Cambiarán algunas extensiones. Es posible que los archivos afectados dejen de abrirse como se esperaba.
+  pt-BR: Algumas extensões serão alteradas. Os arquivos afetados talvez não abram como esperado.
+  ja: 一部のファイルの拡張子が変わります。対象のファイルを正常に開けなくなる場合があります。
+plugins.permission_text:
+  en: Ask for text in an Arke dialog
+  zh-CN: 通过 Arke 对话框请求文本输入
+  zh-TW: 透過 Arke 對話框要求文字輸入
+  de: In einem Arke-Dialog nach Text fragen
+  es: Solicitar texto en un diálogo de Arke
+  pt-BR: Solicitar texto em uma caixa de diálogo do Arke
+  ja: Arke のダイアログでテキスト入力を求める
+plugins.permission_notifications:
+  en: Show notifications in Arke
+  zh-CN: 在 Arke 中显示通知
+  zh-TW: 在 Arke 中顯示通知
+  de: Benachrichtigungen in Arke anzeigen
+  es: Mostrar notificaciones en Arke
+  pt-BR: Mostrar notificações no Arke
+  ja: Arke に通知を表示する
+plugins.notification_from:
+  en: "Plugin %{id} — %{message}"
+  zh-CN: "插件 %{id} — %{message}"
+  zh-TW: "外掛 %{id} — %{message}"
+  de: "Plugin %{id} — %{message}"
+  es: "Complemento %{id} — %{message}"
+  pt-BR: "Plugin %{id} — %{message}"
+  ja: "プラグイン %{id} — %{message}"
+plugins.text_placeholder:
+  en: Enter text
+  zh-CN: 输入文本
+  zh-TW: 輸入文字
+  de: Text eingeben
+  es: Introduce texto
+  pt-BR: Digite o texto
+  ja: テキストを入力
+plugins.text_invalid:
+  en: "Enter plain text with at most %{max} characters."
+  zh-CN: "请输入最多 %{max} 个字符的纯文本。"
+  zh-TW: "請輸入最多 %{max} 個字元的純文字。"
+  de: "Geben Sie Klartext mit höchstens %{max} Zeichen ein."
+  es: "Introduce texto sin formato de hasta %{max} caracteres."
+  pt-BR: "Digite texto simples com até %{max} caracteres."
+  ja: "%{max} 文字以内のプレーンテキストを入力してください。"
+plugins.confirmation_from:
+  en: "Requested by plugin %{id}"
+  zh-CN: "由插件 %{id} 发起"
+  zh-TW: "由外掛 %{id} 發起"
+  de: "Vom Plugin %{id} angefordert"
+  es: "Solicitado por el complemento %{id}"
+  pt-BR: "Solicitado pelo plugin %{id}"
+  ja: "プラグイン %{id} からの確認"
+plugins.confirmation_ok:
+  en: Confirm
+  zh-CN: 确认
+  zh-TW: 確認
+  de: Bestätigen
+  es: Confirmar
+  pt-BR: Confirmar
+  ja: 確認
+plugins.permission_workspace:
+  de: "Aktives Fenster, Registerkarte und Ordner lesen"
+  es: "Leer la ventana, la pestaña y la carpeta activas"
+  pt-BR: "Ler a janela, a aba e a pasta ativas"
+  ja: "作業中のウィンドウ、タブ、フォルダーを読み取る"
+  en: "Read the active window, tab and folder"
+  zh-CN: "读取当前窗口、标签页和文件夹"
+  zh-TW: "讀取目前的視窗、分頁和資料夾"
+plugins.permission_rename:
+  de: "Ausgewählte Dateien umbenennen"
+  es: "Cambiar el nombre de los archivos seleccionados"
+  pt-BR: "Renomear arquivos selecionados"
+  ja: "選択したファイルの名前を変更する"
+  en: "Rename selected files"
+  zh-CN: "重命名所选文件"
+  zh-TW: "重新命名選取的檔案"
+plugins.permission_copy:
+  de: "Ausgewählte Dateien in den anderen Bereich kopieren"
+  es: "Copiar los archivos seleccionados al otro panel"
+  pt-BR: "Copiar arquivos selecionados para o outro painel"
+  ja: "選択したファイルをもう一方のペインにコピーする"
+  en: "Copy selected files to the other pane"
+  zh-CN: "将所选文件复制到另一个窗格"
+  zh-TW: "將選取的檔案複製到另一個窗格"
+plugins.permission_move:
+  de: "Ausgewählte Dateien in den anderen Bereich verschieben"
+  es: "Mover los archivos seleccionados al otro panel"
+  pt-BR: "Mover arquivos selecionados para o outro painel"
+  ja: "選択したファイルをもう一方のペインに移動する"
+  en: "Move selected files to the other pane"
+  zh-CN: "将所选文件移动到另一个窗格"
+  zh-TW: "將選取的檔案移到另一個窗格"
+plugins.permission_file_read:
+  de: "Inhalt ausgewählter Dateien lesen"
+  es: "Leer el contenido de los archivos seleccionados"
+  pt-BR: "Ler o conteúdo dos arquivos selecionados"
+  ja: "選択したファイルの内容を読み取る"
+  en: "Read the contents of selected files"
+  zh-CN: "读取所选文件的内容"
+  zh-TW: "讀取選取的檔案內容"
+plugins.permission_file_export:
+  de: "Neue Dateien in einem von dir gewählten Ordner erstellen"
+  es: "Crear archivos en una carpeta que elijas"
+  pt-BR: "Criar arquivos em uma pasta que você escolher"
+  ja: "指定したフォルダーに新しいファイルを作成する"
+  en: "Create new files in a folder you choose"
+  zh-CN: "在你选定的文件夹中创建新文件"
+  zh-TW: "在你選定的資料夾中建立新檔案"
+plugins.transform:
+  de: "Dateien konvertieren"
+  es: "Convertir archivos"
+  pt-BR: "Converter arquivos"
+  ja: "ファイルを変換"
+  en: "Convert files"
+  zh-CN: "转换文件"
+  zh-TW: "轉換檔案"
+plugins.transform_destination:
+  de: "Zielordner für konvertierte Dateien wählen"
+  es: "Elegir la carpeta para los archivos convertidos"
+  pt-BR: "Escolher a pasta para os arquivos convertidos"
+  ja: "変換したファイルの保存先を選択"
+  en: "Choose a folder for converted files"
+  zh-CN: "选择转换后文件的保存目录"
+  zh-TW: "選擇轉換後檔案的儲存資料夾"
+plugins.management:
+  de: "Installierte Plugins verwalten"
+  es: "Administrar complementos instalados"
+  pt-BR: "Gerenciar plugins instalados"
+  ja: "インストール済みプラグインを管理"
+  en: "Manage installed plugins"
+  zh-CN: "管理已安装的插件"
+  zh-TW: "管理已安裝的外掛"
+plugins.management_desc:
+  en: Install from a ZIP plugin package
+  zh-CN: 从 ZIP 插件包安装
+  zh-TW: 從 ZIP 外掛套件安裝
+  de: Aus einem ZIP-Plugin-Paket installieren
+  es: Instala desde un paquete ZIP de complemento
+  pt-BR: Instale a partir de um pacote ZIP de plugin
+  ja: ZIP プラグインパッケージからインストール
+plugins.folder:
+  de: "Ordner öffnen"
+  es: "Abrir carpeta"
+  pt-BR: "Abrir pasta"
+  ja: "フォルダーを開く"
+  en: "Open folder"
+  zh-CN: "打开目录"
+  zh-TW: "開啟資料夾"
+plugins.installed:
+  en: Installed plugins
+  zh-CN: 已安装插件
+  zh-TW: 已安裝的外掛
+  de: Installierte Plugins
+  es: Complementos instalados
+  pt-BR: Plugins instalados
+  ja: インストール済みのプラグイン
+plugins.install_zip:
+  en: Install
+  zh-CN: 安装
+  zh-TW: 安裝
+  de: Installieren
+  es: Instalar
+  pt-BR: Instalar
+  ja: インストール
+plugins.zip_filter:
+  en: ZIP plugin packages
+  zh-CN: ZIP 插件包
+  zh-TW: ZIP 外掛套件
+  de: ZIP-Plugin-Pakete
+  es: Paquetes ZIP de complementos
+  pt-BR: Pacotes ZIP de plugins
+  ja: ZIP プラグインパッケージ
+plugins.uninstall:
+  de: "Deinstallieren"
+  es: "Desinstalar"
+  pt-BR: "Desinstalar"
+  ja: "アンインストール"
+  en: "Uninstall"
+  zh-CN: "卸载"
+  zh-TW: "解除安裝"
+plugins.loading:
+  de: "Plugins werden gelesen…"
+  es: "Leyendo complementos…"
+  pt-BR: "Lendo plugins…"
+  ja: "プラグインを読み取り中…"
+  en: "Reading plugins…"
+  zh-CN: "正在读取插件…"
+  zh-TW: "正在讀取外掛…"
+plugins.operation_failed:
+  de: "Plugin-Aktion fehlgeschlagen"
+  es: "Error al realizar la operación"
+  pt-BR: "Falha na operação do plugin"
+  ja: "プラグインの操作に失敗しました"
+  en: "Plugin operation failed"
+  zh-CN: "插件操作失败"
+  zh-TW: "外掛操作失敗"
+plugins.settings_unavailable:
+  en: Plugin settings are unavailable
+  zh-CN: 插件设置不可用
+  zh-TW: 外掛設定無法使用
+  de: Plugin-Einstellungen sind nicht verfügbar
+  es: Los ajustes del complemento no están disponibles
+  pt-BR: Configurações do plugin indisponíveis
+  ja: プラグイン設定を利用できません
+plugins.empty:
+  de: "Keine Plugins installiert"
+  es: "No hay complementos instalados"
+  pt-BR: "Nenhum plugin instalado"
+  ja: "インストール済みのプラグインはありません"
+  en: "No plugins installed"
+  zh-CN: "尚未安装插件"
+  zh-TW: "尚未安裝外掛"
+plugins.resident_only:
+  de: "Wird von der Arke-Hintergrundinstanz geladen"
+  es: "Se carga en la instancia de Arke en segundo plano"
+  pt-BR: "Carregado pela instância do Arke em segundo plano"
+  ja: "常駐中の Arke が読み込みます"
+  en: "Loads in the resident Arke instance"
+  zh-CN: "由 Arke 常驻实例加载"
+  zh-TW: "由 Arke 常駐執行個體載入"
+plugins.pending:
+  de: "Änderungen gelten nach dem Neustart"
+  es: "Los cambios se aplican al reiniciar"
+  pt-BR: "As alterações entram em vigor ao reiniciar"
+  ja: "再起動後に反映"
+  en: "Changes apply after restart"
+  zh-CN: "重启后生效"
+  zh-TW: "重新啟動後生效"
+plugins.dormant:
+  en: "Ready on demand"
+  zh-CN: "等待命令"
+  zh-TW: "等待命令"
+  de: "Bei Bedarf bereit"
+  es: "Listo bajo demanda"
+  pt-BR: "Pronto sob demanda"
+  ja: "起動を待機中"
+plugins.unresolved_writes:
+  en: "File operations to review"
+  zh-CN: "待核对的文件操作"
+  zh-TW: "待核對的檔案操作"
+  de: "Zu prüfende Dateiaktionen"
+  es: "Operaciones de archivo por revisar"
+  pt-BR: "Operações de arquivo para revisar"
+  ja: "確認が必要なファイル操作"
+plugins.show_receipt:
+  en: "Show receipt in folder"
+  zh-CN: "在目录中查看记录"
+  zh-TW: "在資料夾中查看記錄"
+  de: "Beleg im Ordner anzeigen"
+  es: "Mostrar registro en la carpeta"
+  pt-BR: "Mostrar registro na pasta"
+  ja: "フォルダーで記録を表示"
+plugins.mark_reviewed:
+  en: "Mark as reviewed"
+  zh-CN: "标记为已核对"
+  zh-TW: "標記為已核對"
+  de: "Als geprüft markieren"
+  es: "Marcar como revisada"
+  pt-BR: "Marcar como revisada"
+  ja: "確認済みにする"
+plugins.receipt_items:
+  en: "Items: %{count}"
+  zh-CN: "%{count} 项"
+  zh-TW: "%{count} 項"
+  de: "Einträge: %{count}"
+  es: "Elementos: %{count}"
+  pt-BR: "Itens: %{count}"
+  ja: "%{count} 件"
+plugins.command_unavailable:
+  en: "The plugin could not accept this command"
+  zh-CN: "插件暂时无法接收此命令"
+  zh-TW: "外掛程式暫時無法接收此命令"
+  de: "Das Plugin konnte diesen Befehl nicht annehmen"
+  es: "El complemento no pudo aceptar este comando"
+  pt-BR: "O plugin não pôde aceitar este comando"
+  ja: "プラグインはこのコマンドを受け付けられません"
+plugins.keep_process_running:
+  en: "Run in background"
+  zh-CN: "后台运行"
+  zh-TW: "背景執行"
+  de: "Im Hintergrund ausführen"
+  es: "Ejecutar en segundo plano"
+  pt-BR: "Executar em segundo plano"
+  ja: "バックグラウンド実行"
+plugins.keep_process_running_desc:
+  en: "Start with Arke and stay running"
+  zh-CN: "随 Arke 启动并常驻"
+  zh-TW: "隨 Arke 啟動並常駐"
+  de: "Mit Arke starten und weiterlaufen"
+  es: "Inicia con Arke y sigue en ejecución"
+  pt-BR: "Inicia com o Arke e continua em execução"
+  ja: "Arke と同時に起動して常駐"
+plugins.active:
+  de: "Geladen"
+  es: "Cargado"
+  pt-BR: "Carregado"
+  ja: "読み込み済み"
+  en: "Loaded"
+  zh-CN: "已加载"
+  zh-TW: "已載入"
+plugins.inactive:
+  de: "Inaktiv"
+  es: "Inactivo"
+  pt-BR: "Inativo"
+  ja: "未読み込み"
+  en: "Inactive"
+  zh-CN: "未加载"
+  zh-TW: "未載入"
+plugins.master_off:
+  de: "Native Plugins werden nicht geladen"
+  es: "La carga de complementos nativos está desactivada"
+  pt-BR: "O carregamento de plugins nativos está desativado"
+  ja: "ネイティブプラグインの読み込みは無効です"
+  en: "Native plugin loading is off"
+  zh-CN: "原生插件总开关已关闭"
+  zh-TW: "原生外掛總開關已關閉"
+plugins.allow:
+  de: "Aktivieren"
+  es: "Habilitar"
+  pt-BR: "Ativar"
+  ja: "有効にする"
+  en: "Enable"
+  zh-CN: "启用"
+  zh-TW: "啟用"
+plugins.update:
+  en: Update from folder
+  zh-CN: 从文件夹更新
+  zh-TW: 從資料夾更新
+  de: Aus Ordner aktualisieren
+  es: Actualizar desde una carpeta
+  pt-BR: Atualizar da pasta
+  ja: フォルダーから更新
+plugins.update_zip:
+  en: Update from package
+  zh-CN: 从插件包更新
+  zh-TW: 從外掛套件更新
+  de: Aus Paket aktualisieren
+  es: Actualizar desde un paquete
+  pt-BR: Atualizar de um pacote
+  ja: パッケージから更新
+plugins.rollback:
+  en: Restore previous version
+  zh-CN: 恢复上一版本
+  zh-TW: 還原上一個版本
+  de: Vorherige Version wiederherstellen
+  es: Restaurar la versión anterior
+  pt-BR: Restaurar versão anterior
+  ja: 以前のバージョンを復元
+plugins.disable:
+  de: "Deaktivieren"
+  es: "Deshabilitar"
+  pt-BR: "Desativar"
+  ja: "無効にする"
+  en: "Disable"
+  zh-CN: "禁用"
+  zh-TW: "停用"
+plugins.run:
+  de: "Ausführen"
+  es: "Ejecutar"
+  pt-BR: "Executar"
+  ja: "実行"
+  en: "Run"
+  zh-CN: "运行"
+  zh-TW: "執行"
+plugins.on:
+  de: "An"
+  es: "Activado"
+  pt-BR: "Ativado"
+  ja: "オン"
+  en: "On"
+  zh-CN: "开启"
+  zh-TW: "開啟"
+plugins.off:
+  de: "Aus"
+  es: "Desactivado"
+  pt-BR: "Desativado"
+  ja: "オフ"
+  en: "Off"
+  zh-CN: "关闭"
+  zh-TW: "關閉"
+
 # UI text. To add a language, add a line under each key (e.g. ja: ...) and map it in win::locale_for.
 # %{name} is substituted; %USERPROFILE% (no braces) is left as is.
 
@@ -11628,3 +12464,92 @@ elevate.continue:
   es: "Continuar"
   pt-BR: "Continuar"
   ja: "続行"
+
+plugins.desktop.shutdown:
+  en: Shut down
+  zh-CN: 关机
+  zh-TW: 關機
+  de: Herunterfahren
+  es: Apagar
+  pt-BR: Desligar
+  ja: シャットダウン
+plugins.desktop.run_as_admin:
+  en: Run as administrator
+  zh-CN: 以管理员身份运行
+  zh-TW: 以系統管理員身分執行
+  de: Als Administrator ausführen
+  es: Ejecutar como administrador
+  pt-BR: Executar como administrador
+  ja: 管理者として実行
+plugins.popup_file:
+  en: File
+  zh-CN: 文件
+  zh-TW: 檔案
+  de: Datei
+  es: Archivo
+  pt-BR: Arquivo
+  ja: ファイル
+plugins.shortcut_unavailable:
+  de: Tastenkürzel nicht verfügbar. Wählen Sie ein anderes Kürzel
+  es: Atajo no disponible. Elige otro
+  pt-BR: Atalho indisponível. Escolha outro
+  ja: ショートカットを登録できません。別の組み合わせを選んでください
+  en: Shortcut unavailable. Choose another shortcut
+  zh-CN: 无法注册快捷键，可选择其他组合或从托盘打开
+  zh-TW: 快速鍵無法使用，請選擇其他組合
+plugins.desktop.lock:
+  de: Computer sperren
+  es: Bloquear el equipo
+  pt-BR: Bloquear o computador
+  ja: コンピューターをロック
+  en: Lock computer
+  zh-CN: 锁定电脑
+  zh-TW: 鎖定電腦
+plugins.desktop.restart:
+  de: Computer neu starten
+  es: Reiniciar el equipo
+  pt-BR: Reiniciar o computador
+  ja: コンピューターを再起動
+  en: Restart computer
+  zh-CN: 重启电脑
+  zh-TW: 重新啟動電腦
+plugins.desktop.confirm:
+  en: Execute “%{action}”?
+  zh-CN: 确定要%{action}吗？
+  zh-TW: 確定要%{action}嗎？
+  de: „%{action}“ ausführen?
+  es: ¿Ejecutar «%{action}»?
+  pt-BR: Executar “%{action}”?
+  ja: 「%{action}」を実行しますか？
+plugins.desktop.failed:
+  de: Ergebnis konnte nicht geöffnet werden
+  es: No se pudo abrir el resultado
+  pt-BR: Não foi possível abrir o resultado
+  ja: 検索結果を開けませんでした
+  en: Could not open this result
+  zh-CN: 无法打开此结果
+  zh-TW: 無法開啟此結果
+plugins.desktop.sleep:
+  en: Sleep
+  zh-CN: 睡眠
+  zh-TW: 睡眠
+  de: Energie sparen
+  es: Suspender
+  pt-BR: Suspender
+  ja: スリープ
+plugins.desktop.hibernate:
+  en: Hibernate
+  zh-CN: 休眠
+  zh-TW: 休眠
+  de: Ruhezustand
+  es: Hibernar
+  pt-BR: Hibernar
+  ja: 休止状態
+plugins.desktop.signout:
+  en: Sign out
+  zh-CN: 注销
+  zh-TW: 登出
+  de: Abmelden
+  es: Cerrar sesión
+  pt-BR: Sair
+  ja: サインアウト

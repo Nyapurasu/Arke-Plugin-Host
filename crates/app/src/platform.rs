@@ -26,6 +26,14 @@
 pub(crate) mod context_menu;
 pub(crate) mod hotkey;
 pub(crate) mod http;
+#[cfg(all(windows, feature = "plugins"))]
+pub(crate) mod plugins {
+    pub(crate) use super::windows::{
+        plugin_desktop as desktop, plugin_input as input, plugin_popup as popup,
+    };
+    pub(crate) use arke_platform::windows::elevation::current_process_elevation;
+    pub(crate) use arke_platform::windows::plugins::*;
+}
 pub(crate) mod sys;
 pub(crate) mod takeover;
 pub(crate) mod tray;

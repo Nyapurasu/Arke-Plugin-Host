@@ -5,6 +5,8 @@ pub(crate) use arke_platform::tray::TrayCommand;
 
 // Showing or hiding the icon, the menu's "Open folders in Arke" check mark and update entry, and
 // taking the icon away before Arke quits
+#[cfg(all(windows, feature = "plugins"))]
+pub(crate) use super::windows::tray::set_plugins;
 #[cfg(windows)]
 pub(crate) use super::windows::tray::{remove, set_takeover, set_update, set_visible};
 

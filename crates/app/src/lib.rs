@@ -94,6 +94,8 @@ mod palette;
 use platform::paths;
 mod place_names;
 mod platform;
+#[cfg(feature = "plugins")]
+mod plugins;
 mod prefs;
 mod press_guard;
 mod properties;
@@ -526,6 +528,8 @@ fn app_main(mut args: Args) {
                 global_search::default_cache_path(),
                 cx,
             );
+            #[cfg(feature = "plugins")]
+            plugins::install(&store, &services, resident, cx);
         }
         // Auto-update: delete the old binary left from last time; check a bit after startup so it
         // doesn't compete, then every hour while Arke keeps running (it can stay in the

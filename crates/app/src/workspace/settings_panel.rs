@@ -54,15 +54,21 @@ mod tiles;
 
 pub(crate) use rows::flyout_switch;
 // The About page's removal card is the only user outside; it is Windows-only.
-#[cfg(windows)]
-pub(in crate::workspace) use rows::card;
+#[cfg(any(windows, feature = "plugins"))]
+pub(crate) use rows::card;
+pub(crate) use rows::switch;
 pub(in crate::workspace) use rows::{
-    Ui, card_min_h, choice_with, expander, expander_spoken, group, group_with, row, row_icon,
-    row_text, set, switch, text_button,
+    Ui, card_min_h, choice_with, expander, expander_spoken, group_with, row, row_icon, row_text,
 };
+pub(crate) use rows::{group, set, text_button};
+#[cfg(feature = "plugins")]
+pub(crate) use rows::{inline_switch, switch_action};
 pub(in crate::workspace) use tiles::{
     Held, OnPick, TileLook, radio_group_with, theme_tiles, tile_with,
 };
+
+#[cfg(feature = "plugins")]
+pub(crate) use search::{light_with_reveal, note_plugin_setting};
 
 actions!(
     workspace,
@@ -276,7 +282,7 @@ struct PageDef {
 
 /// The categories, in the order the list shows them. The search notes each page's rows under its
 /// index here (#400).
-const PAGES: [PageDef; 8] = [
+const PAGES: &[PageDef] = &[
     PageDef {
         title: "settings.appearance",
         icon: Icon::Theme,
@@ -312,6 +318,12 @@ const PAGES: [PageDef; 8] = [
         icon: Icon::Bolt,
         draw: shortcuts::draw,
     },
+    #[cfg(feature = "plugins")]
+    PageDef {
+        title: "plugins.title",
+        icon: Icon::Settings,
+        draw: |page, cx| crate::plugins::settings_page::section(&page.s.plugins, cx),
+    },
     PageDef {
         title: "settings.about",
         icon: Icon::Info,
@@ -320,7 +332,7 @@ const PAGES: [PageDef; 8] = [
 ];
 
 /// Index of the About category; the "Import Arke settings" context menu opens it directly.
-pub(super) const ABOUT: usize = 7;
+pub(super) const ABOUT: usize = PAGES.len() - 1;
 
 /// A category's name in the UI language.
 fn page_title(def: &PageDef) -> SharedString {
@@ -391,6 +403,24 @@ impl super::sidebar::Sidebar {
 }
 
 impl Workspace {
+    #[cfg(feature = "plugins")]
+    pub(crate) fn open_plugin_search_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings(&OpenSettings, window, cx);
+        if let Some(page) = &self.pages.settings {
+            let search = PAGES
+                .iter()
+                .position(|page| page.title == "settings.search");
+            if let Some(index) = search {
+                page.panel
+                    .update(cx, |panel, cx| panel.show_category(index, cx));
+            }
+        }
+    }
+
     pub(super) fn open_settings(
         &mut self,
         _: &OpenSettings,

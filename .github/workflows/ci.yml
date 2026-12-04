@@ -116,6 +116,25 @@ jobs:
         if: always()
         run: sccache --show-stats
 
+  plugins:
+    name: optional plugin host
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: plugins
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39
+        with:
+          tool: cargo-nextest
+      - run: cargo clippy --locked -p arke-app -p arke-plugin-api --all-targets --features arke-app/plugins -- -D warnings
+      - run: cargo nextest run --locked -p arke-app -p arke-plugin-api --features arke-app/plugins --profile ci
+
   # These crates keep their Windows code behind `#[cfg(windows)]`, so they must still build on
   # Linux: Windows-only code slipping into shared code turns this red long before a Linux or
   # macOS port would trip over it (docs/architecture.md). Not checked yet: the app (its build

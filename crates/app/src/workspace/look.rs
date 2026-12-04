@@ -18,16 +18,32 @@ pub(crate) fn chosen_accent(accent: crate::settings::Accent) -> Option<u32> {
     }
 }
 
+pub(crate) fn effective_material(material: crate::settings::Material) -> crate::settings::Material {
+    if theme::mica_available() {
+        material
+    } else {
+        crate::settings::Material::Solid
+    }
+}
+
+pub(crate) fn resolved_dark(
+    mode: crate::settings::ThemeMode,
+    appearance: WindowAppearance,
+) -> bool {
+    match std::env::var("ARKE_THEME").as_deref() {
+        Ok("light") => false,
+        Ok("dark") => true,
+        _ => match mode {
+            crate::settings::ThemeMode::Light => false,
+            crate::settings::ThemeMode::Dark => true,
+            crate::settings::ThemeMode::System => is_dark(appearance),
+        },
+    }
+}
+
 /// Applies light/dark mode and accent. Mode priority: ARKE_THEME, then settings, then system.
 /// With Mica the window frame follows too, so Mica picks up the same color.
 pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
-    let forced = std::env::var("ARKE_THEME")
-        .ok()
-        .and_then(|v| match v.as_str() {
-            "light" => Some(false),
-            "dark" => Some(true),
-            _ => None,
-        });
     let look = SettingsStore::global(cx).read(cx).settings.clone();
     let accent = chosen_accent(look.accent);
     // Before the accent and tint: they are worked out against the dark palette.
@@ -53,27 +69,16 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
         )
     }));
     // Material follows the setting; machines without Mica always get solid (Acrylic included).
-    theme::set_mica(look.material != crate::settings::Material::Solid);
-    theme::set_acrylic(look.material == crate::settings::Material::Acrylic);
-    window.set_background_appearance(if theme::mica() {
-        match look.material {
-            crate::settings::Material::MicaAlt => gpui::WindowBackgroundAppearance::MicaAltBackdrop,
-            crate::settings::Material::Acrylic => gpui::WindowBackgroundAppearance::AcrylicBackdrop,
-            crate::settings::Material::Mica | crate::settings::Material::Solid => {
-                gpui::WindowBackgroundAppearance::MicaBackdrop
-            }
-        }
-    } else {
-        gpui::WindowBackgroundAppearance::Opaque
+    let material = effective_material(look.material);
+    theme::set_mica(material != crate::settings::Material::Solid);
+    theme::set_acrylic(material == crate::settings::Material::Acrylic);
+    window.set_background_appearance(match material {
+        crate::settings::Material::Mica => gpui::WindowBackgroundAppearance::MicaBackdrop,
+        crate::settings::Material::MicaAlt => gpui::WindowBackgroundAppearance::MicaAltBackdrop,
+        crate::settings::Material::Acrylic => gpui::WindowBackgroundAppearance::AcrylicBackdrop,
+        crate::settings::Material::Solid => gpui::WindowBackgroundAppearance::Opaque,
     });
-    let chosen = match SettingsStore::global(cx).read(cx).settings.theme {
-        crate::settings::ThemeMode::Light => Some(false),
-        crate::settings::ThemeMode::Dark => Some(true),
-        crate::settings::ThemeMode::System => None,
-    };
-    let dark = forced
-        .or(chosen)
-        .unwrap_or_else(|| is_dark(window.appearance()));
+    let dark = resolved_dark(look.theme, window.appearance());
     if dark != theme::is_dark() {
         theme::set_dark(dark);
         window.refresh();

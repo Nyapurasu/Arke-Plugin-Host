@@ -12,4 +12,7 @@ pub enum TrayCommand {
     Quit,
     /// Show the update that was found (its notes and Download)
     Update,
+    /// A command registered by a plugin.
+    #[cfg(feature = "plugin-tray")]
+    Plugin(usize),
 }

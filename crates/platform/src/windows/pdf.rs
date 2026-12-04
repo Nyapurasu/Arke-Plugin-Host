@@ -71,6 +71,18 @@ fn render(path: &Path, page: u32, max: (u32, u32)) -> Result<PdfRender, Platform
     let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
         .map_err(|e| PlatformError::Io(std::io::Error::other(e)))?
         .into_rgba8();
+    // Windows takes the destination in DIPs and can encode a DPI-scaled
+    // bitmap. Preview and thumbnail callers ask for physical pixels.
+    let decoded = if decoded.dimensions() == (width, height) {
+        decoded
+    } else {
+        image::imageops::resize(
+            &decoded,
+            width,
+            height,
+            image::imageops::FilterType::Triangle,
+        )
+    };
     Ok(PdfRender {
         pages,
         image: Thumbnail {

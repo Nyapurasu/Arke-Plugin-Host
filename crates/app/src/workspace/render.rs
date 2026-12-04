@@ -32,8 +32,19 @@ impl Render for Workspace {
         // Only the first frame times the start.
         let start_clock = std::mem::take(&mut self.start_clock);
         self.last_viewport_width = window.viewport_size().width;
+        #[cfg(feature = "plugins")]
+        self.sync_plugin_views(cx);
         self.sync_window_title(window, cx);
         self.publish_api_state(window, cx);
+        #[cfg(feature = "plugins")]
+        let plugin_dialog =
+            crate::plugins::ui::dialog(window, cx).map(IntoElement::into_any_element);
+        #[cfg(not(feature = "plugins"))]
+        let plugin_dialog: Option<AnyElement> = None;
+        #[cfg(feature = "plugins")]
+        let plugin_notice = crate::plugins::notifications::render(window, cx);
+        #[cfg(not(feature = "plugins"))]
+        let plugin_notice: Option<AnyElement> = None;
         self.drop_stale_menu();
         note_menu_open(window, self.menu.is_some());
         let sidebar_menu = self.render_sidebar_menu(window, cx);
@@ -79,30 +90,26 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .child(self.sidebar.clone());
+        // A page replaces the panes; the sidebar stays.
+        let page = self
+            .render_settings_page(window, cx)
+            .or_else(|| self.render_recycle_page(window, cx))
+            .or_else(|| self.render_home_page(window, cx));
+        #[cfg(feature = "plugins")]
+        let page = page.or_else(|| self.render_plugin_tab(window, cx));
+        let content = page
+            .or_else(|| self.render_whats_new_page(window, cx))
+            .unwrap_or_else(|| {
+                self.hand_start_clock(start_clock, cx);
+                self.render_panes(window, cx)
+            });
         let body = div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
             .child(left)
-            // Settings and Recycle Bin pages replace the panes; the sidebar stays.
-            .child(match self.render_settings_page(window, cx) {
-                Some(page) => page,
-                None => match self.render_recycle_page(window, cx) {
-                    Some(page) => page,
-                    None => match self.render_home_page(window, cx) {
-                        Some(page) => page,
-                        None => {
-                            if let Some(page) = self.render_whats_new_page(window, cx) {
-                                page
-                            } else {
-                                self.hand_start_clock(start_clock, cx);
-                                self.render_panes(window, cx)
-                            }
-                        }
-                    },
-                },
-            })
+            .child(content)
             .children(self.render_sidebar_edge(cx));
         let root = div().id("workspace").key_context("Workspace");
         // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
@@ -281,6 +288,8 @@ impl Render for Workspace {
             .children(update_page::update_notice(cx))
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
+            .children(plugin_notice)
+            .children(plugin_dialog)
             .children(self.saved.panel())
             .children(self.palette.open.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.

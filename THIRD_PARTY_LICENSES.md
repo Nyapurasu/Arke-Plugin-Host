@@ -7,8 +7,8 @@ design references and other third-party material are in `THIRD_PARTY_NOTICES.md`
 
 ## Overview
 
-- Apache License 2.0: 326
-- MIT License: 72
+- Apache License 2.0: 333
+- MIT License: 73
 - Unicode License v3: 25
 - ISC License: 22
 - BSD 3-Clause "New" or "Revised" License: 11
@@ -4609,6 +4609,7 @@ Used by:
 - arc-swap 1.9.4 (https://github.com/vorner/arc-swap)
 - arrayvec 0.7.8 (https://github.com/bluss/arrayvec)
 - async-channel 2.5.0 (https://github.com/smol-rs/async-channel)
+- async-lock 3.5.0 (https://github.com/smol-rs/async-lock)
 - async-task 4.7.1 (https://github.com/smol-rs/async-task)
 - backtrace 0.3.77 (https://github.com/rust-lang/backtrace-rs)
 - base64 0.22.1 (https://github.com/marshallpierce/rust-base64)
@@ -4679,6 +4680,7 @@ Used by:
 - stable_deref_trait 1.2.1 (https://github.com/storyyeller/stable_deref_trait)
 - svgtypes 0.16.2 (https://github.com/linebender/svgtypes)
 - tar 0.4.46 (https://github.com/composefs/tar-rs)
+- tempfile 3.27.0 (https://github.com/Stebalien/tempfile)
 - ttf-parser 0.25.1 (https://github.com/harfbuzz/ttf-parser)
 - unicase 2.10.0 (https://github.com/seanmonstar/unicase)
 - unicode-bidi-mirroring 0.4.0 (https://github.com/RazrFalcon/unicode-bidi-mirroring)
@@ -7195,6 +7197,11 @@ Used by:
 - unicode-ident 1.0.27 (https://github.com/dtolnay/unicode-ident)
 - usvg 0.46.0 (https://github.com/linebender/resvg)
 - utf8parse 0.2.2 (https://github.com/alacritty/vte)
+- wasmi 1.1.0 (https://github.com/wasmi-labs/wasmi)
+- wasmi_collections 1.1.0 (https://github.com/wasmi-labs/wasmi)
+- wasmi_core 1.1.0 (https://github.com/wasmi-labs/wasmi)
+- wasmi_ir 1.1.0 (https://github.com/wasmi-labs/wasmi)
+- wasmparser 0.239.0 (https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser)
 
 ````text
 Apache License

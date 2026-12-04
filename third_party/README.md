@@ -187,6 +187,8 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   the file was meant for. File Explorer stays behind in the same case. Title bar, caption buttons,
   borders and the other buttons still activate at once. That press is reported with `first_mouse`
   set.
+- `WindowKind::Embedded` creates a non-activating child window in a plugin-owned container
+  on Arke's UI thread. The child starts at the container size and uses its monitor DPI.
 - `WindowKind::AnchoredPopup` (`src/window.rs` `WindowsWindow::new`, `popup_rect`, `activate`,
   `set_popup_mouse_passthrough`; `src/platform.rs` `open_window`; `src/events.rs`
   `handle_mouse_activate_msg`, `handle_hit_test_msg`). Upstream rejects popups on Windows, so
@@ -372,6 +374,8 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `releasing_idle_memory_keeps_the_device`. Worth offering upstream. (#658)
 
 ## gpui-pre 0.3.14
+
+- `WindowKind::Embedded` carries the Windows container handle for an attached Arke preview.
 
 Zed's GPUI (Apache-2.0), unchanged except for:
 

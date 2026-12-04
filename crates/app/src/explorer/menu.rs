@@ -214,6 +214,11 @@ pub(crate) enum MenuCommand {
     ToggleSync,
     /// Split view, from the pane row's "⋯": compare the two folders, or stop.
     ToggleCompare,
+    /// A registered plugin command in the file context menu.
+    #[cfg(feature = "plugins")]
+    Plugin(usize),
+    #[cfg(feature = "plugins")]
+    ToolbarPlugin(usize),
 }
 
 /// An app listed under "Open with": one the user added in Settings › Context menu.
@@ -658,6 +663,8 @@ pub(crate) struct ContextMenu {
     focus: FocusHandle,
     /// Menu targets and whether each is a folder (empty means the folder background).
     targets: Vec<(PathBuf, bool)>,
+    #[cfg(feature = "plugins")]
+    plugin_directory: Option<PathBuf>,
     /// "Show more options": Windows menu still held by the menu process.
     shell_session: Option<u64>,
     /// "Show more options" still loading: id of this request.
@@ -777,6 +784,8 @@ impl ContextMenu {
             highlighted: None,
             focus,
             targets,
+            #[cfg(feature = "plugins")]
+            plugin_directory: None,
             shell_session: None,
             shell_request: None,
             whole_partial: false,

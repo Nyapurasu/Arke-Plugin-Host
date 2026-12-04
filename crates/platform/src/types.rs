@@ -631,6 +631,28 @@ impl SettledOp {
     }
 }
 
+/// A final top-level item outcome reported by the Windows copy engine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileItemOutcome {
+    /// The item completed. The actual destination can differ after a conflict.
+    Done(Option<PathBuf>),
+    /// The user skipped this item.
+    Skipped,
+    /// The engine reported cancellation while processing this item.
+    Cancelled,
+    /// The engine reported an error for this item.
+    Failed,
+}
+
+/// An outcome with its original source path, as reported by the engine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileItemResult {
+    /// The item before the operation.
+    pub source: PathBuf,
+    /// The recorded outcome.
+    pub outcome: FileItemOutcome,
+}
+
 /// File list on the clipboard, interoperable with Explorer (CF_HDROP + Preferred DropEffect).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClipboardFiles {
@@ -661,6 +683,8 @@ pub struct RecycledItem {
 /// Written by the background thread, read by the UI thread.
 #[derive(Default)]
 pub struct OpProgress {
+    /// Optional item tracking, enabled by callers that need exact per-item outcomes.
+    pub item_results: std::sync::OnceLock<parking_lot::Mutex<Vec<FileItemResult>>>,
     /// Cancel requested; stops before the next item starts.
     pub cancel: std::sync::atomic::AtomicBool,
     /// Items completed.

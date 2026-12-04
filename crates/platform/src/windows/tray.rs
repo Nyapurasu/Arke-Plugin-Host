@@ -37,6 +37,17 @@ const MENU_OPEN: usize = 1;
 const MENU_QUIT: usize = 2;
 const MENU_TAKEOVER: usize = 3;
 const MENU_UPDATE: usize = 4;
+#[cfg(feature = "plugin-tray")]
+const MENU_PLUGIN_START: usize = 16;
+
+#[cfg(feature = "plugin-tray")]
+static PLUGINS: parking_lot::Mutex<Vec<(usize, String)>> = parking_lot::Mutex::new(Vec::new());
+
+/// Replace the plugin entries shown when the context menu next opens.
+#[cfg(feature = "plugin-tray")]
+pub fn set_plugins(entries: Vec<(usize, String)>) {
+    *PLUGINS.lock() = entries;
+}
 
 /// The menu's words, in the user's language when the menu opens.
 pub struct Labels {
@@ -259,6 +270,21 @@ fn show_menu(hwnd: HWND) {
             PCWSTR(takeover.as_ptr()),
         )
     };
+    #[cfg(feature = "plugin-tray")]
+    let plugins = PLUGINS.lock().clone();
+    #[cfg(feature = "plugin-tray")]
+    for (id, label) in &plugins {
+        let label = wide(label);
+        // SAFETY: the menu is ours and the label stays valid for the call.
+        let _ = unsafe {
+            AppendMenuW(
+                *menu,
+                MF_STRING,
+                MENU_PLUGIN_START + id,
+                PCWSTR(label.as_ptr()),
+            )
+        };
+    }
     // SAFETY: the menu is ours.
     let _ = unsafe { AppendMenuW(*menu, MF_SEPARATOR, 0, PCWSTR::null()) };
     // SAFETY: the menu is ours; the string outlives the call.
@@ -290,6 +316,14 @@ fn show_menu(hwnd: HWND) {
         MENU_TAKEOVER => send(TrayCommand::ToggleTakeover),
         MENU_QUIT => send(TrayCommand::Quit),
         MENU_UPDATE => send(TrayCommand::Update),
+        #[cfg(feature = "plugin-tray")]
+        id if id >= MENU_PLUGIN_START
+            && plugins
+                .iter()
+                .any(|(plugin, _)| *plugin == id - MENU_PLUGIN_START) =>
+        {
+            send(TrayCommand::Plugin(id - MENU_PLUGIN_START));
+        }
         _ => {}
     }
 }

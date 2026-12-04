@@ -138,9 +138,14 @@ fn shell() -> Shell {
 
 /// Whether this process runs as administrator (its token is elevated).
 pub fn is_elevated() -> bool {
+    current_process_elevation().unwrap_or(false)
+}
+
+/// Reads the current process token. Returns `None` if Windows cannot read it.
+pub fn current_process_elevation() -> Option<bool> {
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
     let process = unsafe { GetCurrentProcess() };
-    process_elevated(process).unwrap_or(false)
+    process_elevated(process)
 }
 
 /// Whether `process`'s token is elevated; `None` when it can't be read.

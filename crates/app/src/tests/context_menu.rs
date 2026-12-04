@@ -2,6 +2,860 @@
 
 use super::*;
 
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_context_menu_sends_context_only_when_invoked(cx: &mut TestAppContext) {
+    use crate::plugins::context_menu::tests::{install_context_command, take_commands};
+    use crate::settings::SettingsStore;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\work");
+    wait_until(cx, &view, "load", loaded(r"C:\work"));
+    let window_id = cx.update(|window, cx| {
+        install_context_command(cx);
+        window.window_handle().window_id().as_u64()
+    });
+    right_click(&view, cx, Some(0));
+    assert!(take_commands().is_empty());
+    super::popup_menus::highlight_row(cx, &t!("plugins.title"));
+    cx.simulate_keystrokes("right");
+    assert_eq!(
+        view.update(cx, |v, _| v
+            .context_menu
+            .open
+            .as_ref()
+            .unwrap()
+            .labels_at(1)),
+        ["Test plugin — Inspect"]
+    );
+    assert!(take_commands().is_empty());
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        take_commands(),
+        [serde_json::json!({
+            "id": "inspect",
+            "source": "context_menu",
+            "context": {
+                "window_id": window_id,
+                "directory": r"C:\work",
+                "selection": [{"path": r"C:\work\file.txt", "directory": false}],
+            }
+        })]
+    );
+
+    right_click(&view, cx, None);
+    run_command(&view, cx, MenuCommand::Plugin(0));
+    assert_eq!(
+        take_commands()[0]["context"]["selection"],
+        serde_json::json!([])
+    );
+    right_click(&view, cx, Some(0));
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(
+                |settings| {
+                    settings
+                        .plugins
+                        .entries
+                        .get_mut("org.arke.test")
+                        .unwrap()
+                        .enabled = false;
+                },
+                cx,
+            );
+        });
+    });
+    run_command(&view, cx, MenuCommand::Plugin(0));
+    assert!(
+        take_commands().is_empty(),
+        "an open menu cannot invoke a disabled plugin"
+    );
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_toolbar_dispatches_only_after_a_command_is_chosen(cx: &mut TestAppContext) {
+    use crate::plugins::context_menu::tests::{install_context_command, take_commands};
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\work");
+    wait_until(cx, &view, "load", loaded(r"C:\work"));
+    assert!(cx.debug_bounds("plugin-toolbar").is_none());
+    cx.update(|_, cx| install_context_command(cx));
+    cx.run_until_parked();
+    let button = cx.debug_bounds("plugin-toolbar").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    assert_eq!(menu_labels(&view, cx).unwrap(), ["Test plugin — Inspect"]);
+    assert!(take_commands().is_empty());
+    run_command(&view, cx, MenuCommand::ToolbarPlugin(0));
+    let events = take_commands();
+    assert_eq!(events[0]["source"], "toolbar");
+    assert_eq!(events[0]["context"]["directory"], r"C:\work");
+    assert_eq!(events[0]["context"]["selection"], serde_json::json!([]));
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_confirmation_uses_an_arke_dialog_and_requires_one_user_invocation(
+    cx: &mut TestAppContext,
+) {
+    use arke_plugin_api as api;
+    use serde_json::json;
+
+    use crate::plugins::context_menu::tests::{
+        install_confirmation_command, install_context_command, request, revoke_confirmation,
+        take_commands, take_events,
+    };
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    let (workspace, cx) = setup_workspace(cx, fs, r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    let show = |id, invocation, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            request(json!({
+                "id":id, "op":"show_confirmation", "invocation":invocation,
+                "title":"Apply changes?", "body":"Change the selected item.", "confirm_label":"Apply"
+            }), cx);
+        });
+        cx.run_until_parked();
+    };
+    cx.update(|_, cx| install_context_command(cx));
+    show(1, 0, cx);
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id":1, "error":"permission_denied"})]
+    );
+    cx.update(|_, cx| install_confirmation_command(cx));
+    show(2, 0, cx);
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id":2, "error":"invalid_ui_invocation"})]
+    );
+
+    for (id, keys, confirmed) in [
+        (3, "enter", false),
+        (4, "tab enter", true),
+        (5, "escape", false),
+    ] {
+        right_click(&view, cx, Some(0));
+        run_command(&view, cx, MenuCommand::Plugin(0));
+        let events = take_commands();
+        let invocation = events[0]["ui_invocation"].as_u64().unwrap();
+        show(id, invocation, cx);
+        assert!(cx.debug_bounds("plugin-confirmation").is_some());
+        assert!(take_events(api::RESPONSE).is_empty());
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert_eq!(
+            take_events(api::RESPONSE),
+            [json!({"id":id, "result":{"confirmed":confirmed}})]
+        );
+        assert!(cx.debug_bounds("plugin-confirmation").is_none());
+        show(9, invocation, cx);
+        assert_eq!(
+            take_events(api::RESPONSE),
+            [json!({"id":9, "error":"invalid_ui_invocation"})]
+        );
+    }
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::Plugin(0));
+    let invocation = take_commands()[0]["ui_invocation"].as_u64().unwrap();
+    show(10, invocation, cx);
+    assert!(cx.debug_bounds("plugin-confirmation").is_some());
+    cx.update(|_, cx| revoke_confirmation(cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-confirmation").is_none());
+    assert!(take_events(api::RESPONSE).is_empty());
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_text_prompt_returns_only_submitted_text(cx: &mut TestAppContext) {
+    use arke_plugin_api as api;
+    use serde_json::json;
+
+    use crate::plugins::context_menu::tests::{
+        install_prompt_and_notification, request, take_commands, take_events,
+    };
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    let (workspace, cx) = setup_workspace(cx, fs, r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    cx.update(|_, cx| install_prompt_and_notification(cx));
+    for (id, key, text) in [(1, "escape", json!(null)), (2, "enter", json!("a b"))] {
+        right_click(&view, cx, Some(0));
+        run_command(&view, cx, MenuCommand::Plugin(0));
+        let invocation = take_commands()[0]["ui_invocation"].as_u64().unwrap();
+        cx.update(|_, cx| {
+            request(
+                json!({
+                    "id": id, "op": "prompt_text", "invocation": invocation, "title": "Filter name",
+                    "body": "Name the rule.", "initial_value": "old", "max_length": 3
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("plugin-text-field").is_some());
+        cx.simulate_input("toolong");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("plugin-text-field").is_some());
+        assert!(take_events(api::RESPONSE).is_empty());
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input("a b");
+        assert!(take_events(api::RESPONSE).is_empty());
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(
+            take_events(api::RESPONSE),
+            [json!({"id": id, "result": {"text": text}})]
+        );
+        assert!(cx.debug_bounds("plugin-text-field").is_none());
+    }
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_notification_is_non_modal_and_expires_without_queuing(cx: &mut TestAppContext) {
+    use arke_plugin_api as api;
+    use serde_json::json;
+
+    use crate::plugins::context_menu::tests::{
+        install_context_command, install_prompt_and_notification, request, take_events,
+    };
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    let (workspace, cx) = setup_workspace(cx, fs, r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    let show = |id, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            request(
+                json!({"id": id, "op": "show_notification", "message": "Index ready."}),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+    };
+    cx.update(|_, cx| install_context_command(cx));
+    show(1, cx);
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id": 1, "error": "permission_denied"})]
+    );
+    cx.update(|_, cx| install_prompt_and_notification(cx));
+    let focus = cx.update(|window, cx| window.focused(cx));
+    show(2, cx);
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id": 2, "result": {"accepted": true}})]
+    );
+    assert!(cx.debug_bounds("plugin-notification").is_some());
+    assert_eq!(focus, cx.update(|window, cx| window.focused(cx)));
+    show(3, cx);
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id": 3, "error": "notification_rate_limited"})]
+    );
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-notification").is_none());
+    cx.executor().advance_clock(Duration::from_secs(5));
+    show(4, cx);
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id": 4, "result": {"accepted": true}})]
+    );
+    assert!(cx.debug_bounds("plugin-notification").is_some());
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_rename_runs_once_through_the_shell_for_the_selected_file(cx: &mut TestAppContext) {
+    use arke_plugin_api as api;
+    use serde_json::json;
+
+    use crate::plugins::context_menu::tests::{
+        install_file_command, request, take_commands, take_events,
+    };
+    use crate::plugins::file_operations::Kind;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (workspace, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\work"));
+    cx.update(|_, cx| install_file_command(Some(Kind::Rename), cx));
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::Plugin(0));
+    let events = take_commands();
+    let invocation = events[0]["file_operation"]["invocation"].as_u64().unwrap();
+    let operation_id = &events[0]["file_operation"]["operation_id"];
+    assert_eq!(events[0]["file_operation"]["kind"], "rename");
+    cx.update(|_, cx| {
+        for id in 1..=2 {
+            request(json!({
+                "id": id, "op": "file_operation", "invocation": invocation, "new_name": "renamed.txt"
+            }), cx);
+        }
+    });
+    let expected = FileOp::Rename {
+        path: r"C:\work\file.txt".into(),
+        new_name: "renamed.txt".into(),
+    };
+    wait_until(cx, &view, "plugin rename completed", |view| {
+        view.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert_eq!(shell.ops(), [expected]);
+    let replies = take_events(api::RESPONSE);
+    assert!(replies.contains(&json!({
+        "id": 1, "result": {"status": "done", "undo_available": true, "operation_id": operation_id},
+    })));
+    assert!(
+        replies
+            .iter()
+            .any(|reply| reply["id"] == 2 && reply["result"]["operation_id"] == *operation_id)
+    );
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "exercise one transform from the menu through cancellation and receipts"
+)]
+fn plugin_transform_reads_one_selection_and_commits_new_files(cx: &mut TestAppContext) {
+    use std::cell::{Cell, RefCell};
+
+    use arke_plugin_api as api;
+    use serde_json::{Value, json};
+
+    use crate::plugins::context_menu::tests::{
+        install_transform_command, request, take_commands, take_events,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("input");
+    let output = temp.path().join("output");
+    std::fs::create_dir(&input).unwrap();
+    std::fs::create_dir(&output).unwrap();
+    let source = input.join("message.txt");
+    std::fs::write(&source, b"hello\r\n").unwrap();
+    let input_path = input.to_str().unwrap();
+    let fs = FakeFs::new();
+    fs.insert_dir(input_path, vec![file("message.txt", 7)]);
+    let (workspace, cx) = setup_workspace(cx, fs, input_path);
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "source folder", |explorer| {
+        explorer.current_path().is_some_and(|path| path == input)
+            && explorer.view().is_some_and(|entries| !entries.is_empty())
+    });
+    cx.update(|_, cx| install_transform_command(cx));
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::Plugin(0));
+    let commands = take_commands();
+    let invocation = commands[0]["file_transform"]["invocation"]
+        .as_u64()
+        .unwrap();
+
+    let wait_reply = |id, cx: &mut VisualTestContext| {
+        let found = RefCell::new(None);
+        wait_until(cx, &view, "transform reply", |_| {
+            *found.borrow_mut() = take_events(api::RESPONSE)
+                .into_iter()
+                .find(|reply| reply["id"] == id);
+            found.borrow().is_some()
+        });
+        found.into_inner().unwrap()
+    };
+    cx.update(|_, cx| {
+        request(
+            json!({
+                "id": 1, "op": "file_transform_begin", "invocation": invocation,
+            }),
+            cx,
+        );
+    });
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple);
+        Some(vec![output.clone()])
+    });
+    let started = wait_reply(1, cx);
+    let session = started["result"]["session"].as_u64().unwrap();
+    assert_eq!(started["result"]["sources"][0]["name"], "message.txt");
+    let sequence = Cell::new(1_u64);
+    let run = |mut payload: Value, cx: &mut VisualTestContext| {
+        let id = sequence.get() + 1;
+        sequence.set(id);
+        payload["id"] = json!(id);
+        payload["session"] = json!(session);
+        if payload.get("op").is_none() {
+            payload["op"] = json!("file_transform");
+        }
+        cx.update(|_, cx| request(payload, cx));
+        wait_reply(id, cx)
+    };
+    let read = run(
+        json!({"action":"read","source":0,"offset":0,"length":7}),
+        cx,
+    );
+    assert_eq!(read["result"]["hex"], "68656c6c6f0d0a");
+    let outside = run(
+        json!({"action":"read","source":1,"offset":0,"length":1}),
+        cx,
+    );
+    assert_eq!(outside["error"], "invalid_transform_source");
+    let escaped = run(
+        json!({"action":"output","source":0,"name":"../out.txt"}),
+        cx,
+    );
+    assert_eq!(escaped["error"], "invalid_transform_name");
+
+    let create = |name, cx: &mut VisualTestContext| {
+        let reply = run(json!({"action":"output","source":0,"name":name}), cx);
+        reply["result"]["operation_id"].as_str().unwrap().to_owned()
+    };
+    let first = create("converted.txt", cx);
+    let write = |token: &str, hex: &str, cx: &mut VisualTestContext| {
+        run(
+            json!({"action":"write","operation_id":token,"offset":0,"hex":hex}),
+            cx,
+        )
+    };
+    assert_eq!(write(&first, "48454c4c4f0a", cx)["result"]["offset"], 6);
+    assert!(!output.join("converted.txt").exists());
+    let commit = |token: &str, size: u64, cx: &mut VisualTestContext| {
+        run(
+            json!({"action":"commit","operation_id":token,"size":size}),
+            cx,
+        )
+    };
+    assert_eq!(commit(&first, 5, cx)["error"], "invalid_transform_size");
+    assert_eq!(commit(&first, 6, cx)["result"]["status"], "done");
+    assert_eq!(
+        std::fs::read(output.join("converted.txt")).unwrap(),
+        b"HELLO\n"
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), b"hello\r\n");
+    assert_eq!(
+        run(
+            json!({"op":"file_operation_status","operation_id":first}),
+            cx
+        )["result"]["status"],
+        "done"
+    );
+
+    let collision = create("contested.txt", cx);
+    assert_eq!(write(&first, "ff", cx)["error"], "invalid_transform_output");
+    assert_eq!(write(&collision, "ff", cx)["result"]["offset"], 1);
+    std::fs::write(output.join("contested.txt"), b"created while staging").unwrap();
+    assert_eq!(
+        commit(&collision, 1, cx)["result"]["status"],
+        "destination_exists"
+    );
+    assert_eq!(
+        std::fs::read(output.join("converted.txt")).unwrap(),
+        b"HELLO\n"
+    );
+    assert_eq!(
+        std::fs::read(output.join("contested.txt")).unwrap(),
+        b"created while staging"
+    );
+
+    let abandoned = create("abandoned.txt", cx);
+    assert_eq!(write(&abandoned, "ff", cx)["result"]["offset"], 1);
+    assert_eq!(
+        run(json!({"op":"file_transform_close"}), cx)["result"]["closing"],
+        true
+    );
+    wait_until(cx, &view, "discarded staging", |_| {
+        std::fs::read_dir(&output).unwrap().count() == 2
+    });
+}
+
+#[cfg(feature = "plugins")]
+fn click_plugin_popup(view: &Entity<Explorer>, cx: &mut VisualTestContext, level: usize) {
+    cx.run_until_parked();
+    let (popup, at) = view.update(cx, |explorer, _| {
+        let menu = explorer.context_menu.open.as_ref().unwrap();
+        let popup = menu.popup_for_test(level).unwrap().0;
+        assert_eq!(menu.labels_at(level).len(), 1);
+        (popup, menu.panel_for_test(level).0.unwrap().center())
+    });
+    let mut popup_cx = gpui::VisualTestContext::from_window(popup, &cx.cx);
+    popup_cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    popup_cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| cx.windows().contains(&popup)));
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn clicking_rename_in_the_native_context_submenu_opens_the_form(cx: &mut TestAppContext) {
+    use crate::plugins::context_menu::tests::install_rename_form_command;
+    use crate::plugins::settings_page::PluginSettingsWindow;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("a.txt", 1)]);
+    let (workspace, cx) = setup_workspace(cx, fs, r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    cx.update(|_, cx| install_rename_form_command(cx));
+    right_click(&view, cx, Some(0));
+    super::popup_menus::highlight_row(cx, &t!("plugins.title"));
+    cx.simulate_keystrokes("right");
+    click_plugin_popup(&view, cx, 1);
+    assert!(cx.update(|_, cx| {
+        cx.windows()
+            .into_iter()
+            .any(|window| window.downcast::<PluginSettingsWindow>().is_some())
+    }));
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_rename_form_previews_latest_rule_and_applies_from_one_window(cx: &mut TestAppContext) {
+    use crate::plugins::context_menu::tests::{
+        install_rename_form_command, request, take_commands,
+    };
+    use crate::plugins::settings_page::PluginSettingsWindow;
+    use serde_json::json;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("a.txt", 1), file("b.txt", 2)]);
+    let shell = Arc::new(FakeShell::default());
+    let (workspace, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    cx.update(|_, cx| install_rename_form_command(cx));
+    view.update(cx, |explorer, cx| {
+        explorer.select_in_folder(
+            Path::new(r"C:\work"),
+            vec![Arc::from("a.txt"), Arc::from("b.txt")],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let button = cx.debug_bounds("plugin-toolbar").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    click_plugin_popup(&view, cx, 0);
+    let form = cx.update(|_, cx| {
+        cx.windows()
+            .into_iter()
+            .find_map(|window| window.downcast::<PluginSettingsWindow>())
+            .unwrap()
+    });
+    let mut dialog = gpui::VisualTestContext::from_window(form.into(), cx);
+    let settle = |dialog: &mut gpui::VisualTestContext| {
+        dialog.run_until_parked();
+        dialog.update(|window, _| window.refresh());
+        dialog.run_until_parked();
+    };
+    let advance = |dialog: &mut gpui::VisualTestContext| {
+        dialog.executor().advance_clock(Duration::from_millis(200));
+        settle(dialog);
+    };
+    settle(&mut dialog);
+    assert!(dialog.debug_bounds("plugin-input-template").is_some());
+    assert!(dialog.debug_bounds("plugin-rename-preview").is_some());
+    assert!(dialog.debug_bounds("plugin-form-submit-disabled").is_some());
+    advance(&mut dialog);
+    let previous = take_commands().pop().unwrap();
+    assert!(previous.get("file_operation").is_none());
+    let field = dialog.debug_bounds("plugin-field-template").unwrap();
+    dialog.simulate_click(field.center(), gpui::Modifiers::none());
+    dialog.simulate_keystrokes("ctrl-a");
+    let insert = dialog.debug_bounds("plugin-insert-template-0").unwrap();
+    dialog.simulate_click(insert.center(), gpui::Modifiers::none());
+    dialog.simulate_keystrokes("home");
+    dialog.simulate_input("new_");
+    settle(&mut dialog);
+    advance(&mut dialog);
+    let latest = take_commands().pop().unwrap();
+    assert_eq!(latest["form_values"]["template"], "new_{name}");
+    let respond =
+        |dialog: &mut gpui::VisualTestContext, event: &serde_json::Value, names: [&str; 2]| {
+            dialog.update(|_, cx| {
+                request(
+                    json!({
+                        "id": 7, "op": "rename_form_preview",
+                        "window_id": event["rename_preview"]["window_id"],
+                        "revision": event["rename_preview"]["revision"],
+                        "rows": [{"name": names[0]}, {"name": names[1]}]
+                    }),
+                    cx,
+                );
+            });
+            settle(dialog);
+        };
+    respond(&mut dialog, &previous, ["old_a.txt", "old_b.txt"]);
+    assert!(dialog.debug_bounds("plugin-form-submit-disabled").is_some());
+    respond(&mut dialog, &latest, ["new_a.txt", "new_b.txt"]);
+    assert!(shell.ops().is_empty());
+    let rename = dialog.debug_bounds("plugin-form-submit").unwrap();
+    dialog.simulate_click(rename.center(), gpui::Modifiers::none());
+    dialog.run_until_parked();
+    wait_until(cx, &view, "batch form rename", |view| {
+        view.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert_eq!(
+        shell.ops(),
+        [FileOp::RenameMany {
+            items: vec![
+                (r"C:\work\a.txt".into(), "new_a.txt".into()),
+                (r"C:\work\b.txt".into(), "new_b.txt".into()),
+            ],
+        }]
+    );
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_batch_rename_reports_items_in_selection_order(cx: &mut TestAppContext) {
+    use arke_plugin_api as api;
+    use serde_json::json;
+
+    use crate::plugins::context_menu::tests::{
+        install_batch_command, request, take_commands, take_events,
+    };
+    use crate::plugins::file_operations::Kind;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("a.txt", 1), file("b.txt", 2)]);
+    let shell = Arc::new(FakeShell::default());
+    let (workspace, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    cx.update(|_, cx| install_batch_command(Kind::Rename, cx));
+    view.update(cx, |explorer, cx| {
+        explorer.select_in_folder(
+            Path::new(r"C:\work"),
+            vec![Arc::from("a.txt"), Arc::from("b.txt")],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let button = cx.debug_bounds("plugin-toolbar").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    run_command(&view, cx, MenuCommand::ToolbarPlugin(0));
+    let events = take_commands();
+    let event = &events[0];
+    let invocation = event["file_operation"]["invocation"].as_u64().unwrap();
+    let operation_id = &event["file_operation"]["operation_id"];
+    assert_eq!(event["file_operation"]["batch"], true);
+    assert_eq!(event["context"]["selection"].as_array().unwrap().len(), 2);
+    cx.update(|_, cx| {
+        request(
+            json!({
+                "id": 1, "op": "file_operation", "invocation": invocation,
+                "new_names": ["first.txt", "second.txt"]
+            }),
+            cx,
+        );
+    });
+    wait_until(cx, &view, "batch rename", |view| {
+        view.running.count() == 0 && !shell.ops().is_empty()
+    });
+    assert_eq!(
+        shell.ops(),
+        [FileOp::RenameMany {
+            items: vec![
+                (r"C:\work\a.txt".into(), "first.txt".into()),
+                (r"C:\work\b.txt".into(), "second.txt".into())
+            ],
+        }]
+    );
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({
+            "id": 1, "result": {
+                "status": "done", "operation_id": operation_id, "undo_available": true, "items": [
+                    {"source":r"C:\work\a.txt", "destination":r"C:\work\first.txt", "status":"done"},
+                    {"source":r"C:\work\b.txt", "destination":r"C:\work\second.txt", "status":"done"}
+                ]
+            }
+        })]
+    );
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_views_render_in_arke_and_follow_workspace_lifetimes(cx: &mut TestAppContext) {
+    use arke_plugin_api as api;
+    use serde_json::{Value, json};
+
+    use crate::plugins::context_menu::tests::{
+        install_view_command, request, revoke_views, take_commands, take_events,
+    };
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("a.txt", 1)]);
+    let (workspace, cx) = setup_workspace(cx, fs, r"C:\work");
+    let view = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &view, "folder", loaded(r"C:\work"));
+    cx.update(|_, cx| install_view_command(cx));
+    let call = |payload: Value, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| request(payload, cx));
+        cx.run_until_parked();
+        take_events(api::RESPONSE).remove(0)
+    };
+    let open = |title, placement, cx: &mut VisualTestContext| {
+        right_click(&view, cx, Some(0));
+        run_command(&view, cx, MenuCommand::Plugin(0));
+        let invocation = take_commands()[0]["ui_invocation"].as_u64().unwrap();
+        call(
+            json!({
+                "id": 1, "op": "open_view", "invocation": invocation, "title": title,
+                "placement": placement, "rows": [{"kind":"text","text":"Current file"},
+                    {"kind":"button","label":"Run","command":"inspect"}]
+            }),
+            cx,
+        )["result"]
+            .clone()
+    };
+    let side = open("Inspector", "sidebar", cx);
+    assert!(cx.debug_bounds("plugin-sidebar-panels").is_some());
+    let button = cx.debug_bounds("plugin-view-command").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    assert_eq!(take_commands()[0]["view_id"], side["view_id"]);
+    let tab = open("Report", "tab", cx);
+    assert!(cx.debug_bounds("plugin-tab").is_some());
+    let snapshot = workspace.update(cx, |workspace, cx| workspace.session_snapshot(cx));
+    assert_eq!(cx.window_title().as_deref(), Some("Report - Arke"));
+    assert_eq!(snapshot.tabs.len(), 1);
+    assert_eq!(
+        call(
+            json!({
+                "id": 2, "op": "update_view", "window_id": tab["window_id"], "view_id": tab["view_id"],
+                "title": "Updated", "rows": [{"kind":"text","text":"Another file"}]
+            }),
+            cx
+        )["result"]["updated"],
+        true
+    );
+    assert_eq!(cx.window_title().as_deref(), Some("Updated - Arke"));
+    cx.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-tab").is_none());
+    assert_eq!(
+        call(
+            json!({
+                "id": 3, "op":"close_view", "window_id":tab["window_id"], "view_id":tab["view_id"]
+            }),
+            cx
+        )["error"],
+        "view_not_found"
+    );
+    assert_eq!(
+        call(
+            json!({
+                "id": 4, "op":"close_view", "window_id":side["window_id"], "view_id":side["view_id"]
+            }),
+            cx
+        )["result"]["closed"],
+        true
+    );
+    assert!(cx.debug_bounds("plugin-sidebar-panels").is_none());
+    let _ = open("Inspector again", "sidebar", cx);
+    let _ = open("Report again", "tab", cx);
+    cx.update(|_, cx| revoke_views(cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("plugin-sidebar-panels").is_none());
+    assert!(cx.debug_bounds("plugin-tab").is_none());
+}
+
+#[cfg(feature = "plugins")]
+#[gpui::test]
+fn plugin_transfers_are_bound_to_the_other_panes_folder(cx: &mut TestAppContext) {
+    use arke_plugin_api as api;
+    use serde_json::json;
+
+    use crate::plugins::context_menu::tests::{
+        install_file_command, request, take_commands, take_events,
+    };
+    use crate::plugins::file_operations::Kind;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\work", vec![file("file.txt", 1)]);
+    for folder in [r"C:\out", r"C:\elsewhere"] {
+        fs.insert_dir(folder, Vec::new());
+    }
+    let shell = Arc::new(FakeShell::default());
+    let (workspace, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\work");
+    let left = workspace.update(cx, |workspace, _| workspace.active_view().clone());
+    wait_until(cx, &left, "source folder", loaded(r"C:\work"));
+    left.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    cx.run_until_parked();
+    let right = workspace.update(cx, |workspace, _| workspace.pane_views()[1].clone());
+    let navigate_peer = |folder: &'static str, cx: &mut VisualTestContext| {
+        right.update(cx, |explorer, cx| {
+            explorer.navigate(folder.into(), NavKind::New, cx);
+        });
+        wait_until(cx, &right, "destination folder", loaded(folder));
+        cx.run_until_parked();
+    };
+    let invoke = |cx: &mut VisualTestContext| {
+        right_click(&left, cx, Some(0));
+        run_command(&left, cx, MenuCommand::Plugin(0));
+        let events = take_commands();
+        assert_eq!(events[0]["file_operation"]["destination"], r"C:\out");
+        events[0]["file_operation"]["invocation"].as_u64().unwrap()
+    };
+    navigate_peer(r"C:\out", cx);
+    cx.update(|_, cx| install_file_command(Some(Kind::Copy), cx));
+    let stale = invoke(cx);
+    navigate_peer(r"C:\elsewhere", cx);
+    cx.update(|_, cx| {
+        request(
+            json!({"id": 1, "op": "file_operation", "invocation": stale}),
+            cx,
+        );
+    });
+    assert_eq!(
+        take_events(api::RESPONSE),
+        [json!({"id": 1, "error": "file_context_changed"})]
+    );
+    assert!(shell.ops().is_empty());
+    navigate_peer(r"C:\out", cx);
+    for (index, kind) in [Kind::Copy, Kind::Move].into_iter().enumerate() {
+        cx.update(|_, cx| install_file_command(Some(kind), cx));
+        let invocation = invoke(cx);
+        cx.update(|_, cx| {
+            request(
+                json!({
+                    "id": 2, "op": "file_operation", "invocation": invocation,
+                    "destination": r"C:\elsewhere"
+                }),
+                cx,
+            );
+        });
+        wait_until(cx, &left, "plugin transfer completed", |view| {
+            view.running.count() == 0 && shell.ops().len() == index + 1
+        });
+        assert_eq!(take_events(api::RESPONSE)[0]["result"]["status"], "done");
+    }
+    assert_eq!(
+        shell.ops(),
+        [
+            FileOp::Copy {
+                sources: vec![r"C:\work\file.txt".into()],
+                dest: r"C:\out".into()
+            },
+            FileOp::Move {
+                sources: vec![r"C:\work\file.txt".into()],
+                dest: r"C:\out".into()
+            },
+        ]
+    );
+}
+
 /// Background menu: "New text document" picks a unique name (number before the extension) and
 /// starts renaming. "Show more options" reads this folder's background menu.
 #[gpui::test]

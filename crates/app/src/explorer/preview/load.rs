@@ -3,7 +3,6 @@
 //! `handle_preview*` methods take the results, which are dropped when a newer read started).
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::archive::{ArchiveListing, archive_kind};
@@ -15,13 +14,13 @@ use gpui::{Context, Pixels, point, px};
 use rust_i18n::t;
 
 use super::super::{AppEvent, spawn_thread};
-use super::office::{SlidesView, WorkbookView, load_office};
+use super::office::load_office;
 use super::pane::PreviewPane;
-use super::text::{Reader, TextDoc, TextHead, TextSource, TextUpdate};
+use super::text::{Reader, TextHead, TextSource, TextUpdate};
 use super::{
     ARCHIVE_ITEMS, FOLDER_ITEMS, GzipInner, IMAGE_SIDE, LOADING_GRACE, PREVIEW_DELAY, PageTurn,
     PdfPage, PdfView, Preview, PreviewBody, PreviewData, Saved, TEXT_HEAD, markdown_lines,
-    saved_since, split_lines, turned,
+    release_preview, saved_since, split_lines, turned,
 };
 use crate::shell::Shell;
 
@@ -57,7 +56,7 @@ pub(super) struct PdfKey {
 }
 
 impl PdfKey {
-    fn new(path: &Path, entry: &Entry, page: u32, target: (u32, u32)) -> Self {
+    pub(super) fn new(path: &Path, entry: &Entry, page: u32, target: (u32, u32)) -> Self {
         Self {
             path: path.to_path_buf(),
             modified: entry.modified,
@@ -94,7 +93,7 @@ impl PdfCache {
         clippy::unused_self,
         reason = "a tab's handle: the pages are shared by all tabs"
     )]
-    fn put(&mut self, key: PdfKey, page: PdfPage) {
+    pub(super) fn put(&mut self, key: PdfKey, page: PdfPage) {
         PDF_PAGES.with_borrow_mut(|pages| {
             pages.retain(|(k, _)| *k != key);
             pages.push_back((key, page));
@@ -753,25 +752,7 @@ impl PreviewPane {
     /// Replace the preview and drop the old image from the GPU atlas so memory doesn't grow while
     /// browsing images.
     pub(super) fn set_preview(&mut self, preview: Option<Preview>, cx: &mut Context<Self>) {
-        match self.preview.take() {
-            Some(Preview {
-                body: PreviewBody::Image { image, .. },
-                ..
-            }) => crate::media::drop_image_later(image, cx),
-            // The cache keeps the pixels; only the GPU copy goes.
-            Some(Preview {
-                body: PreviewBody::Pdf(view),
-                ..
-            }) => {
-                view.pane.release(cx);
-                crate::media::drop_image_later(view.render.image, cx);
-            }
-            Some(Preview {
-                body: PreviewBody::Slides(view),
-                ..
-            }) => view.drop_thumb(cx),
-            _ => {}
-        }
+        release_preview(self.preview.take(), cx);
         // Different item: scroll back to the top.
         if self.preview.as_ref().map(|p| &p.path) != preview.as_ref().map(|p| &p.path) {
             self.previewer.scroll.set_offset(point(px(0.), px(0.)));
@@ -803,78 +784,16 @@ impl PreviewPane {
             return;
         };
         if let Some(preview) = self.preview.as_mut() {
-            preview.body = match data {
-                PreviewData::Image {
-                    image,
-                    width,
-                    height,
-                    info,
-                } => PreviewBody::Image {
-                    image,
-                    width,
-                    height,
-                    info,
-                },
-                PreviewData::Text(head) => PreviewBody::Text {
-                    encoding: head.encoding,
-                    doc: Rc::new(TextDoc::new(
-                        generation,
-                        head,
-                        Some(Reader {
-                            fs: Arc::clone(&self.services.fs),
-                            shell: Arc::clone(&self.services.shell),
-                            tx: self.events_tx.clone(),
-                        }),
-                    )),
-                    inner: None,
-                },
-                PreviewData::Gzip { inner, text } => match text {
-                    Some((lines, encoding)) => PreviewBody::Text {
-                        doc: Rc::new(TextDoc::new(
-                            generation,
-                            TextHead {
-                                lines,
-                                encoding,
-                                source: None,
-                            },
-                            None,
-                        )),
-                        encoding,
-                        inner: Some(inner),
-                    },
-                    None => PreviewBody::Gzip(inner),
-                },
-                PreviewData::Pdf {
-                    page,
-                    target,
-                    render,
-                } => {
-                    self.previewer.pdf_cache.put(
-                        PdfKey::new(&preview.path, &preview.entry, page, target),
-                        render.clone(),
-                    );
-                    PreviewBody::Pdf(PdfView {
-                        page,
-                        render,
-                        target,
-                        pending: None,
-                        pane: super::pdf_pane::PanePages::default(),
-                    })
-                }
-                PreviewData::Markdown(doc) => PreviewBody::Markdown(Arc::new(doc)),
-                PreviewData::Archive(listing) => PreviewBody::Archive(Arc::new(listing)),
-                PreviewData::Folder { entries, total } => PreviewBody::Folder {
-                    entries: Arc::new(entries),
-                    total,
-                },
-                PreviewData::Document(doc) => PreviewBody::Document(Arc::new(doc)),
-                PreviewData::Workbook(book) => PreviewBody::Workbook(WorkbookView::new(book)),
-                PreviewData::Slides { deck, thumb } => {
-                    PreviewBody::Slides(SlidesView::new(deck, thumb))
-                }
-                PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
-                PreviewData::Nothing => PreviewBody::Nothing,
-            };
+            preview.apply_data(
+                generation,
+                data,
+                Some(Reader {
+                    fs: Arc::clone(&self.services.fs),
+                    shell: Arc::clone(&self.services.shell),
+                    tx: self.events_tx.clone(),
+                }),
+                Some(&mut self.previewer.pdf_cache),
+            );
             cx.notify();
         }
     }

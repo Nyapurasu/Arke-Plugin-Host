@@ -13,6 +13,8 @@ use crate::explorer::ops::{
     CopyFiles, CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, RenameFile,
 };
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, spawn_thread};
+#[cfg(feature = "plugins")]
+use crate::plugins::context_menu::{self, Surface};
 use crate::settings::SettingsStore;
 
 impl Explorer {
@@ -280,6 +282,41 @@ impl Explorer {
             }
             C::ShellPart { session, id } => {
                 self.invoke_shell_menu(session, id, menu.position, window);
+            }
+            #[cfg(feature = "plugins")]
+            C::Plugin(index) | C::ToolbarPlugin(index) => {
+                let surface = if matches!(command, C::Plugin(_)) {
+                    Surface::ContextMenu
+                } else {
+                    Surface::Toolbar
+                };
+                if let Some(owner) = menu.owner {
+                    let invocation = context_menu::Invocation {
+                        owner,
+                        view: cx.weak_entity(),
+                        directory: menu.plugin_directory,
+                        selection: targets,
+                    };
+                    let menu_windows: Vec<_> = menu
+                        .popups
+                        .iter()
+                        .rev()
+                        .filter_map(|popup| popup.state.window())
+                        .collect();
+                    // The click can arrive in a native submenu. Leave its input
+                    // callback and close the menu windows before opening a form.
+                    cx.spawn(async move |_, cx| {
+                        cx.update(|cx| {
+                            for handle in menu_windows {
+                                let _ = handle.update(cx, |_, window, _| window.remove_window());
+                            }
+                            cx.defer(move |cx| {
+                                context_menu::invoke(surface, index, invocation, cx);
+                            });
+                        });
+                    })
+                    .detach();
+                }
             }
             C::TogglePin => {
                 let path = match targets.first() {
